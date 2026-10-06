@@ -1,0 +1,71 @@
+allowed_tables:
+  - request
+  - purchase_request
+  - workflow_status
+  - department
+  - department_type
+  - purchase_type
+  - ref_measure
+
+global_notes: |
+  Workhub, Max Group's internal business process automation platform,
+  keeps track various requests that are submitted, checked, verified and
+  approved in the organization, including purchase, payment, shipment
+  and other identical requests across dozens of companies (hotel chain, 
+  dairy manufacturing, restaurants, mining, ...) with different 
+  departments.
+  For now, we focus on purchase request records of request table and its
+  related metadata such as workflow status and department names.
+
+tables:
+  request:
+    description: One row per request of any type. The root of provenance.
+    columns:
+      title: Free text, dirty. Combine with description and treat as unstructured.
+      description: Free text, dirty, mostly empty. Use in concatenation with title.
+      related_table: Request kind. Filter by 'purchase_request' for now.
+      status_id: Joins with workflow_status.id; use workflow_status.name for status name. 
+      company_id: Joins with department.department_id; use department.department_name for company name.
+      purchase_type_id: joins with purchase_type.id; (parts, raw materials, food)
+      is_done: Whether the request has been resolved successfully.
+
+  purchase_request:
+    description: Each requested item for a purchase request.
+    columns:
+      request_id: Refers to request.id;
+      item_name: Free text; use with specification and description.
+      specification: Free text.
+      description: Free text.
+      is_done: Whether the item request is approved.
+      quantity: Respective of measure_id.
+      measure_id: joins with ref_measure.id; use ref_name to make qualitative sense.
+
+  purchase_type:
+    description: Metadata for purchase type;
+    columns:
+      id: corresponds to request.purchase_type_id
+      name: type name for purchase type
+
+  workflow_status:
+    description: Metadata for request.status_id; 
+    columns:
+      id: corresponds to request.status_id.
+      name: use status name for qualitative reports.
+      code: get insights when name is insufficient.
+      company_id: what company status belongs to; joins with department.department_id.
+  
+  department:
+    description: Not necessarily departments. Administrative granularity like company, branch etc.
+    columns:
+      department_id: unique id for department type.
+      title: Title for company or branch or department; use type_id to identify which is it.
+      type_id: joins with department_type.id; identifies its administrative granularity.
+
+  department_type:
+    description: Administrative unit type. Company, office, department etc.
+    columns:
+      id: joins with department.type_id.
+      name: what type it is.
+
+  ref_measure:
+    description: Unit of measurement for requested items.

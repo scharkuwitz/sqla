@@ -1,0 +1,21 @@
+[project]
+name = "workhub-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "asyncpg>=0.31.0",
+    "fastapi[standard]>=0.135",
+    "openai-agents>=0.22",
+    "pydantic-settings>=2.15.0",
+    "pyyaml>=6.0.3",
+    "sqlglot>=25",
+]
+
+[project.scripts]
+workhub-agent = "workhub_agent:main"
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"
