@@ -1,12 +1,3 @@
-allowed_tables:
-  - request
-  - purchase_request
-  - workflow_status
-  - department
-  - department_type
-  - purchase_type
-  - ref_measure
-
 global_notes: |
   Workhub, Max Group's internal business process automation platform,
   keeps track various requests that are submitted, checked, verified and

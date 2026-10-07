@@ -6,13 +6,11 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from workhub_agent.config import load_database_config
 from workhub_agent.settings import Settings, get_settings
 from workhub_agent.sql_guard import check_query
 
-
 @asynccontextmanager
-async def puul(settings: Settings) -> AsyncGenerator[asyncpg.Pool, None]:
+async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool, None]:
 
     pool = await asyncpg.create_pool(
         dsn=settings.database_url.get_secret_value(),
@@ -36,7 +34,7 @@ class QueryResult:
     truncated: bool
 
     def to_json(self) -> str:
-        payload = {
+        payload: dict[str, Any] = {
             "columns": self.columns,
             "rows": self.rows,
             "row_count": len(self.rows),
@@ -57,7 +55,13 @@ class QueryResult:
             )
 
 
-async def read(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int) -> QueryResult:
+async def fetch(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int) -> QueryResult:
+
+    print(f"Query шалгаж байна")
+    print(f"\t{sql}")
+    _ = check_query(sql)
+    print(f"Шалгалт давсан.")
+    
     async with pool.acquire() as conn:
         async with conn.transaction(readonly=True):
             await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")
@@ -75,10 +79,28 @@ async def read(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int) 
         )
 
 
-async def _test(safe_query: str, hazard_query: str) -> None:
+async def get_table_metadata(pool: asyncpg.Pool, tables: list[str]) -> dict[str, list[tuple[str, str]]]:
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT table_name, column_name, udt_name
+            FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = ANY($1::text[])
+            ORDER BY table_name, ordinal_position
+            """,
+            tables,
+        )
+    
+    columns: dict[str, list[tuple[str, str]]] = {}
+    for row in rows:
+        columns.setdefault(row["table_name"], []).append((row["column_name"], row["udt_name"]))
+    return columns
+    
+
+async def test(safe_query: str, hazard_query: str | None) -> None:
     settings = get_settings()
-    async with puul(settings=settings) as pool:
-        result = await read(
+    async with open_pool(settings=settings) as pool:
+        result = await fetch(
             pool=pool,
             sql=check_query(safe_query),
             max_rows=settings.max_results_rows,
@@ -88,11 +110,16 @@ async def _test(safe_query: str, hazard_query: str) -> None:
         print(result.to_json())
 
         try:
-            await read(pool, hazard_query, max_rows=5, timeout_ms=settings.statement_timeout_ms)
+            await fetch(pool, hazard_query, max_rows=5, timeout_ms=settings.statement_timeout_ms)
         except asyncpg.PostgresError as error:
-            print(f"PostgreSQL refused: {type(error).__name__}\nErroneous query:\t{hazard_qry}")
+            print(f"Зөвшөөрөхгүй үйлдэл: {type(error).__name__}\nQuery-г зөвшөөрөхгүй:\t{hazard_query}")
         except Exception as error:
-            print(f"Unknown exception: {error}")
+            print(f"Алдаа: {error}")
+
+async def _f(tables: list[str]) -> None:
+    settings = get_settings()
+    async with open_pool(settings) as pool:
+        _ = await get_table_metadata(pool, tables)
 
 if __name__ == "__main__":
     safe_qry = """
@@ -108,4 +135,10 @@ if __name__ == "__main__":
     WITH x AS (DELETE FROM workflow_status_type RETURNING *)
     SELECT * FROM x;
     """
-    asyncio.run(_test(safe_qry, hazard_qry))
+    asyncio.run(test(safe_qry, hazard_qry))
+
+    # tables = [
+    #     "department",
+    # ]
+
+    # asyncio.run(_f(tables))
