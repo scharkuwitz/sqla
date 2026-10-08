@@ -37,7 +37,7 @@ async def _preview() -> None:
         text = await load_schema_text(pool, db_config)
     print(text)
     print(f"\n= {len(text) // 4} ширхэг токен (барагцаагаар)")
-        
+    
 
 if __name__ == '__main__':
     asyncio.run(_preview())
