@@ -41,11 +41,13 @@ class Runtime:
 async def open_runtime(settings: Settings) -> AsyncGenerator[Runtime]:
     configure_openai(settings.openai_api_key.get_secret_value())
     db_config = load_database_config(settings.schema_config_path)
+    
     async with open_pool(settings=settings) as pool:
         schema_text = await load_schema_text(pool, db_config) # once per process
         agent = build_agent(settings, db_config, schema_text)
         yield Runtime(
             settings=settings,
             db_config=db_config,
-            agent=agent
+            agent=agent,
+            pool=pool,
         )

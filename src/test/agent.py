@@ -1,9 +1,13 @@
 import os
 import asyncio
 
+from uuid import uuid4
 from dataclasses import dataclass
 from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
+
+from workhub_agent.events import STATUS_FOR_TOOL
+from workhub_agent.streaming import _Emitter, _field
 
 from agents import (
     RunContextWrapper, Runner, 
@@ -17,10 +21,16 @@ _ = load_dotenv()
 
 from typing import Literal
 
+from pydantic import BaseModel, Field
+class Dashboard(BaseModel):
+    type: Literal["table", "line"] = "table"
+    data: dict[str, list] = Field(default_factory=dict)
+
+
 @dataclass
 class AgentDeps:
     user_id: int
-    permissions: Literal["employee", "supervisor"]
+    permissions: list[int]
 
 
 @function_tool
@@ -30,7 +40,7 @@ async def get_weather(ctx: RunContextWrapper[AgentDeps], location: str) -> str:
         location (str): user location string upon learning from `get_location`.
     """
     permissions = ctx.context.permissions # [1, 13]
-    print(f"`get_weather` функцийг дараах контексттэй дуудлаа: {ctx.context}")
+    # print(f"`get_weather` функцийг дараах контексттэй дуудлаа: {ctx.context}")
     if 1 in permissions:
         if location.strip().lower() == 'ulaanbaatar':
             return f"It's sunny in {location} at 31 celcius degree and 15% humidity."
@@ -47,7 +57,7 @@ async def get_location(ctx: RunContextWrapper[AgentDeps]) -> str:
     context = ctx.context
     user_id = context.user_id
 
-    print(f"`get_location` функцийг дараах контексттэй дуудлаа: {context}")
+    # print(f"`get_location` функцийг дараах контексттэй дуудлаа: {context}")
     
     if user_id is None:
         return "ValueError: No user id is provided. " \
@@ -73,19 +83,41 @@ async def main():
         tools=[get_location, get_weather]
     )
 
-    # dep1 = AgentDeps(
-    #     user_id=18625,
-    #     permissions=[1, 14]
-    # )
-
-    # run1 = await Runner.run(agent, "Гадаа цаг агаар ямар байна", context=dep1)
-    # print(f"Run 1: {run1}\n\n")
-
-    dep2 = AgentDeps(
-        user_id=387482934982,
-        permissions=[14]
+    dep1 = AgentDeps(
+        user_id=18627,
+        permissions=[1]
     )
-    run2 = await Runner.run(agent, "Гадаа цаг агаар ямар байна", context=dep2)
-    print(f"Run 2: {run2}")
+
+    result = Runner.run_streamed(
+        agent, 
+        "Гадаа цаг агаар ямар байна", 
+        context=dep1
+    )
+
+    sample_data = Dashboard(type="line", data={"columns": ["company", "employee", "late_days"], "data": [[20, 13, 5], [20, 13, 5], [20, 13, 5]]})
+
+    emitter = _Emitter("trace-id-001")
+
+    async for event in result.stream_events():
+        if event.type == "raw_response_event":
+            kind = event.data.type
+            if kind == "response.output_text.delta":
+                print(emitter.event("token", text=str(event.data.delta)).model_dump_json())
+    
+            elif kind == "response.created":
+                if change := emitter.status_change("thinking"):
+                    print(change.model_dump_json())
+    
+        elif event.type == "run_item_stream_event" and event.name == "tool_called":
+            raw = event.item.raw_item
+            tool = str(_field(raw, "name") or _field(raw, "type"))
+            status = STATUS_FOR_TOOL.get(tool, "working")
+            if change := emitter.status_change(status):
+                print(change.model_dump_json())
+
+    print(emitter.event("payload", sample_data.model_dump_json()))
+    print(emitter.event("completed", result.final_output).model_dump_json())
+
+
 
 asyncio.run(main())

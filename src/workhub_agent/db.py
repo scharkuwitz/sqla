@@ -57,10 +57,10 @@ class QueryResult:
 
 async def fetch(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int) -> QueryResult:
 
-    print(f"Query шалгаж байна")
-    print(f"\t{sql}")
+    # print(f"Query шалгаж байна")
+    # print(f"\t{sql}")
     _ = check_query(sql)
-    print(f"Шалгалт давсан.")
+    # print(f"Шалгалт давсан.")
     
     async with pool.acquire() as conn:
         async with conn.transaction(readonly=True):

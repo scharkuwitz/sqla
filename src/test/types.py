@@ -26,12 +26,11 @@ async def lifespan() -> AsyncGenerator[list[Path]]:
     print("Prepping lifespan.")
     await asyncio.sleep(1.0)
 
-    # c1 = Coordinate(1.2, 3.1)
-    # c2 = Coordinate(7.5, 9.0)
-    # c3 = Coordinate(3.23, 8.2)
+    c1 = Coordinate(1.2, 3.1)
+    c2 = Coordinate(7.5, 9.0)
+    c3 = Coordinate(3.23, 8.2)
 
-    # p = Path[Coordinate]([c1, c2, c3])
-    p = Path[int]([1, 2, 3, 4])
+    p = Path[Coordinate]([c1, c2, c3])
     yield p.get_items()
 
     print("Cleanup lifespan.")
