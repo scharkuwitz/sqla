@@ -7,7 +7,7 @@ EventKind = Literal[
     "database_search",
     "schema_lookup",
     "working", # marks tools that doesn't have dedicated status
-    # "drafting_response",
+    "drafting_response",
 
     # content generation
     "token",

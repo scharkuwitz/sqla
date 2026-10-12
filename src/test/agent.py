@@ -102,6 +102,9 @@ async def main():
         if event.type == "raw_response_event":
             kind = event.data.type
             if kind == "response.output_text.delta":
+                if change := emitter.status_change("drafting_response"):
+                    print(change.model_dump_json())
+                    
                 print(emitter.event("token", text=str(event.data.delta)).model_dump_json())
     
             elif kind == "response.created":

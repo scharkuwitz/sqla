@@ -6,7 +6,6 @@ from workhub_agent.deps import AgentDeps
 from workhub_agent.schema import render_table
 from workhub_agent.sql_guard import QueryRejected, check_query
 
-
 @function_tool
 async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str) -> str:
     """This tool runs ONE read-only PostgreSQL query and returns
@@ -33,6 +32,7 @@ async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str) -> str:
             max_rows=deps.settings.max_results_rows,
             timeout_ms=deps.settings.statement_timeout_ms,
         )
+
     except asyncpg.PostgresError as error:
         return f"PostgreSQL error ({type(error).__name__}): {error}"
     

@@ -9,6 +9,7 @@ dependencies = [
     "fastapi[standard]>=0.135",
     "openai-agents>=0.22",
     "pydantic-settings>=2.15.0",
+    "pyjwt>=2.15.1",
     "pyyaml>=6.0.3",
     "sqlglot>=25",
 ]
@@ -19,3 +20,9 @@ workhub-agent = "workhub_agent:main"
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+]

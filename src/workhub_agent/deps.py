@@ -4,6 +4,7 @@ import asyncpg
 
 from workhub_agent.config import DatabaseConfig
 from workhub_agent.settings import Settings
+from workhub_agent.auth import UserClaims
 
 @dataclass
 class AgentDeps:
@@ -11,4 +12,4 @@ class AgentDeps:
     pool: asyncpg.Pool
     db_config: DatabaseConfig
     settings: Settings
-    user_id: int | None = None
+    user_id: UserClaims

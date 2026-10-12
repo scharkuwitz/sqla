@@ -40,6 +40,7 @@ class _Emitter:
     def status_change(self, kind: EventKind) -> AgentEvent | None:
         if kind == self.current_status:
             return None
+        self.current_status = kind
         return self.event(kind)
 
 async def stream_agent_events(
@@ -77,7 +78,7 @@ async def stream_agent_events(
 
                     yield emitter.event("token", event.data.delta)
 
-                if kind == "response.created":
+                elif kind == "response.created":
                     if change := emitter.status_change("thinking"):
                         yield change
 

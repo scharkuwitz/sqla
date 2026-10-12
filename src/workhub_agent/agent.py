@@ -53,13 +53,10 @@ def build_agent(settings: Settings, db_config: DatabaseConfig, schema_text: str)
         )
         return f"{static_part}\n## This conversation\nDate today: {date.today().isoformat()}\n{who}"
 
-    # wants_summary = settings.show_reasoning_summary and settings.reasoning_effort != "none"
     return Agent[AgentDeps](
         name="Workhub analyst agent",
         instructions=instructions,
         model=settings.agent_model,
-        # model_settings=ModelSettings(
-        #     reasoning=Reasoning(effort=settings.reasoning_effort, summary="auto" if wants_summary else None)
-        # ),
+        # model_settings=ModelSettings(reasoning=Reasoning(effort=settings.reasoning_effort)),
         tools=ALL_TOOLS,
     )
