@@ -46,7 +46,8 @@ class _Emitter:
 async def stream_agent_events(
         agent: Agent[AgentDeps],
         question: str, 
-        deps: AgentDeps
+        deps: AgentDeps,
+        run_log_active: bool=False,
     ) -> AsyncGenerator[AgentEvent]:
 
     run_id = gen_trace_id()
@@ -103,18 +104,19 @@ async def stream_agent_events(
             result.cancel()
 
         usage = result.context_wrapper.usage
-        log_run(RunRecord(
-            run_id=run_id,
-            started_at=started_at,
-            duration_ms=round((time.perf_counter() - t0) * 1000),
-            user_id=deps.user_id,
-            question=question,
-            answer=result.final_output if outcome == "completed" else None,
-            outcome=outcome,
-            error=error,
-            tools_used=tools_used,
-            model_calls=usage.requests,
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
-        ))
+        if run_log_active:
+            log_run(RunRecord(
+                run_id=run_id,
+                started_at=started_at,
+                duration_ms=round((time.perf_counter() - t0) * 1000),
+                user_id=deps.user_id,
+                question=question,
+                answer=result.final_output if outcome == "completed" else None,
+                outcome=outcome,
+                error=error,
+                tools_used=tools_used,
+                model_calls=usage.requests,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+            ))
 

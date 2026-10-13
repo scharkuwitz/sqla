@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     # Files
     schema_config_path: Path = Path("config/database.yaml")
+    run_log_active: bool = False
     run_log_dir: Path = Path("logs")
 
     # LLM

@@ -9,11 +9,11 @@ from workhub_agent.streaming import stream_agent_events
 DIM, RESET = "\033[2m", "\033[0m"
 
 STATUS_LABELS: dict[str, str] = {
-    "thinking": "💭 Бодож байна…",
-    "database_search": "🔎 Баазаас хайж байна…",
-    "schema_lookup": "📋 Өгөгдлийн сан судалж байна…",
-    "working": "⚙️ Өгөгдөл боловсруулж байна…",
-    "drafting_response": "✍️ Хариултыг бэлтгэж байна…",
+    "thinking": "💭 Дараагийн үйлдлээ төлөвлөж байна…",
+    "database_search": "🗂️ Өгөгдлийн сангаас хайж байна…",
+    "schema_lookup": "📋 Өгөгдлийн санг судалж байна…",
+    "working": "⚙️ Боловсруулж байна…",
+    "drafting_response": "📧 Хариултыг бэлтгэж байна…",
 }
 
 def render(event: AgentEvent) -> None:

@@ -12,4 +12,4 @@ class AgentDeps:
     pool: asyncpg.Pool
     db_config: DatabaseConfig
     settings: Settings
-    user_id: UserClaims
+    user: UserClaims

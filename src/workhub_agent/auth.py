@@ -1,24 +1,26 @@
 import argparse
 from datetime import UTC, datetime, timedelta
-from enum import IntEnum
+from typing import Annotated, Literal
 
 import jwt
 from pydantic import BaseModel, ValidationError
 
 ALGORITHM = "HS256"
 
-class Permission(IntEnum):
-    EMPLOYEE = 1
-    SUPERVISOR = 2
+ACCESS_LEVELS = {
+    1: "employee - own records only",
+    2: "company head - records of their own company",
+    3: "master - the entire database",
+}
 
 class UserClaims(BaseModel):
     user_id: int
     company_id: int
-    permission: Permission
-
-    @property
-    def is_supervisor(self) -> bool:
-        return self.permission is Permission.SUPERVISOR
+    # User permission scope
+    # 1: Employee: only has access to own records
+    # 2: Head: has access to records scoped to their company
+    # 3: Master: has access to everything in the base
+    permission: Literal[1, 2, 3]
 
 
 class InvalidToken(Exception):
@@ -46,15 +48,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--user", type=int, required=True)
     parser.add_argument("--company", type=int, default=1)
-    parser.add_argument("--permission", type=int, choices=[1, 2], default=1)
+    parser.add_argument("--permission", type=int, choices=[1, 2, 3], default=1)
 
     args = parser.parse_args()
     claims = UserClaims(user_id=args.user, company_id=args.company, permission=args.permission)
 
-    token = create_token(claims, get_settings().jwt_secret.get_secret_value())
-    print(f"Token: {token}")
-
-    print("Decoding...")
-    claims = decode_token(token, get_settings().jwt_secret.get_secret_value(), require_exp=True)
-    print(claims.model_dump())
-    print(claims)
+    token = create_token(claims, get_settings().jwt_secret.get_secret_value(), ttl=timedelta(hours=2))
+    print(f"Signed: {token}")
+    print(f"Decoded: {decode_token(token, secret=get_settings().jwt_secret.get_secret_value(), require_exp=True)}")

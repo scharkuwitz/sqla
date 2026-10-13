@@ -60,3 +60,9 @@ tables:
 
   ref_measure:
     description: Unit of measurement for requested items.
+
+row_filters:
+  1: # employee: own records
+    request: "created_user_id = {user_id}"
+  2: # company head: own company
+    request: "company_id = {company_id}"

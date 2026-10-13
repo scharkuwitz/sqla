@@ -10,12 +10,13 @@ from workhub_agent.db import open_pool
 from workhub_agent.deps import AgentDeps
 from workhub_agent.settings import get_settings
 from workhub_agent.schema import load_schema_text
+from workhub_agent.auth import UserClaims
 
 parser = argparse.ArgumentParser()
 parser.add_argument("-u", "--user-id", type=int, default=1, help="User ID to test.")
 parser.add_argument("-q", "--question", type=str, help="Your query to submit.")
 
-async def main(user_id: int, question: str) -> None:
+async def main(user: UserClaims, question: str) -> None:
 
     settings = get_settings()
     configure_openai(settings)
@@ -23,9 +24,10 @@ async def main(user_id: int, question: str) -> None:
 
     async with open_pool(settings) as pool:
         schema = await load_schema_text(pool, db_config)
-        deps = AgentDeps(pool, db_config, settings, user_id)
+        deps = AgentDeps(pool, db_config, settings, user)
         agent = build_agent(settings, db_config, schema)
         result = await Runner.run(agent, question, context=deps, max_turns=settings.max_turns)
+
 
     print("Items produced during run.")
     for item in result.new_items:
@@ -36,7 +38,9 @@ async def main(user_id: int, question: str) -> None:
 if __name__ == "__main__":
     args = parser.parse_args()
     
-    q = args.question
-    u = args.user_id
-    print(f"Running parameters. {u}: `{q}`)")
-    asyncio.run(main(u, q))
+    u = UserClaims(
+        user_id=1542,
+        company_id=20,
+        permission=2,
+    )
+    asyncio.run(main(u, "чи надад юу хийж өгч чадах вэ?"))

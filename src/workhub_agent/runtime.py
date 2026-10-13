@@ -41,8 +41,9 @@ class Runtime:
 
 @asynccontextmanager
 async def open_runtime(settings: Settings) -> AsyncGenerator[Runtime]:
-
-    setup_run_log(settings.run_log_path)
+    if settings.run_log_active:
+        setup_run_log(settings.run_log_path)
+        
     configure_openai(settings)
     db_config = load_database_config(settings.schema_config_path)
     

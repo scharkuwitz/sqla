@@ -11,7 +11,7 @@ from workhub_agent.deps import AgentDeps
 from workhub_agent.settings import get_settings
 from workhub_agent.runtime import open_runtime, Runtime
 from workhub_agent.streaming import stream_agent_events
-from workhub_agent.auth import InvalidToken, UserClaims, decode_token
+from workhub_agent.auth import InvalidToken, UserClaims, decode_token, create_token
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[dict[str, Runtime]]:
@@ -57,9 +57,18 @@ async def ask_stream(
     runtime: RuntimeDeps,
     deps: Annotated[AgentDeps, Depends(get_agent_deps)],
 ) -> AsyncIterable[ServerSentEvent]:
-    async for event in stream_agent_events(runtime.agent, body.question, deps):
+    async for event in stream_agent_events(runtime.agent, body.question, deps, runtime.settings.run_log_active):
         yield ServerSentEvent(data=event, event=event.kind)
 
+
+@app.post("/token")
+async def get_token(body: UserClaims, runtime: RuntimeDeps):
+    return {
+        "token": create_token(
+            body,
+            runtime.settings.jwt_secret.get_secret_value(),
+        ),
+    }
 
 @app.get("/health")
 async def health(request: Request) -> dict[str, str]:
