@@ -4,7 +4,7 @@ from agents import RunContextWrapper, function_tool
 from workhub_agent.db import get_table_metadata, fetch
 from workhub_agent.deps import AgentDeps
 from workhub_agent.schema import render_table
-from workhub_agent.sql_guard import QueryRejected, check_query
+from workhub_agent.sql_guard import QueryRejected, check_query, apply_row_filters
 
 @function_tool
 async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str) -> str:
@@ -23,6 +23,9 @@ async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str) -> str:
 
     try:
         sql = check_query(sql)
+        filters = deps.db_config.filters_for(deps.user)
+        if filters:
+            sql = apply_row_filters(sql, filters)
     except QueryRejected as error:
         return f"Query rejected: {error} Fix the SQL and try again."
     
