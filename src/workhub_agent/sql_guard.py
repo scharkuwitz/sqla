@@ -28,6 +28,9 @@ def check_query(sql: str) -> str:
         if not isinstance(cte.this, exp.Query):
             raise QueryRejected("Every WITH block must be a SELECT.")
 
+    if any(t.db and t.db.lower() != "public" for t in tree.find_all(exp.Table)):
+        raise QueryRejected("You cannot query non-public schema.")
+
     return sql.strip().rstrip(";")
 
 

@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS agent.conversations (
     title           text,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
-    deleted_at      timestamptz,
+    deleted_at      timestamptz
 );
 
 CREATE INDEX IF NOT EXISTS conversations_by_user
@@ -151,7 +151,7 @@ class ConversationStore:
                 )
 
                 await conn.execute(
-                    "UPDATE agent.converations SET updated_at = now() title = COALESCE(title, left($2, 80)) " \
+                    "UPDATE agent.conversations SET updated_at = now(), title = COALESCE(title, left($2, 80)) " \
                     "WHERE id = $1", conversation_id, record.question,
                 )
 
