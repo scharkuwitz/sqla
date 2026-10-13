@@ -20,8 +20,9 @@ async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str) -> str:
         sql: A single PostgreSQL SELECT statement.
     """
     deps = ctx.context
-
+    filters = deps.db_config.filters_for(deps.user)
     try:
+        sql = apply_row_filters(sql, filters)
         sql = check_query(sql)
         filters = deps.db_config.filters_for(deps.user)
         if filters:

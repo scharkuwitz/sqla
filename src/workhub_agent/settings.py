@@ -22,8 +22,7 @@ class Settings(BaseSettings):
 
     # Files
     schema_config_path: Path = Path("config/database.yaml")
-    run_log_active: bool = False
-    run_log_dir: Path = Path("logs")
+    # run_log_dir: Path = Path("logs")
 
     # LLM
     agent_model: str = "gpt-4.1-mini"
@@ -32,9 +31,9 @@ class Settings(BaseSettings):
 
     # Database
     db_pool_min_size: int = 1
-    db_pool_max_size: int = 5
+    db_pool_max_size: int = 8
     statement_timeout_ms: int = 15_000
-    max_results_rows: int = 50
+    max_results_rows: int = 100
 
     @field_validator("jwt_secret")
     @classmethod
