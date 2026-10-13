@@ -14,12 +14,10 @@ async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool, None]:
 
     pool = await asyncpg.create_pool(
         dsn=settings.database_url.get_secret_value(),
-        min_size=settings.db_pool_min_size,
+        min_size=1,
         max_size=settings.db_pool_max_size,
-        server_settings={
-            "application_name": "workhub-agent",
-            "default_transaction_read_only": "on",
-        },
+        server_settings={"application_name": "workhub-agent"},
+        command_timeout=30,
     )
     try:
         yield pool

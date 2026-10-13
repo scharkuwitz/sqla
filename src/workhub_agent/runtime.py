@@ -16,8 +16,8 @@ from workhub_agent.db import open_pool
 from workhub_agent.deps import AgentDeps
 from workhub_agent.schema import load_schema_text
 from workhub_agent.settings import Settings
-from workhub_agent.logger import setup_run_log
 from workhub_agent.auth import UserClaims
+from workhub_agent.store import ConversationStore
 
 @dataclass(frozen=True)
 class Runtime:
@@ -28,6 +28,7 @@ class Runtime:
     settings: Settings
     db_config: DatabaseConfig
     pool: asyncpg.Pool
+    store: ConversationStore
     agent: Agent[AgentDeps]
 
     def deps_for(self, user: UserClaims) -> AgentDeps:
@@ -41,8 +42,6 @@ class Runtime:
 
 @asynccontextmanager
 async def open_runtime(settings: Settings) -> AsyncGenerator[Runtime]:
-    if settings.run_log_active:
-        setup_run_log(settings.run_log_path)
         
     configure_openai(settings)
     db_config = load_database_config(settings.schema_config_path)

@@ -4,7 +4,6 @@ import logging
 
 from workhub_agent.deps import AgentDeps
 from workhub_agent.events import AgentEvent, EventKind, STATUS_FOR_TOOL
-from workhub_agent.logger import RunRecord, log_run
 
 from collections.abc import AsyncGenerator
 from agents import Agent, gen_trace_id, Runner, RunConfig
@@ -104,19 +103,3 @@ async def stream_agent_events(
             result.cancel()
 
         usage = result.context_wrapper.usage
-        if run_log_active:
-            log_run(RunRecord(
-                run_id=run_id,
-                started_at=started_at,
-                duration_ms=round((time.perf_counter() - t0) * 1000),
-                user_id=deps.user_id,
-                question=question,
-                answer=result.final_output if outcome == "completed" else None,
-                outcome=outcome,
-                error=error,
-                tools_used=tools_used,
-                model_calls=usage.requests,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-            ))
-
