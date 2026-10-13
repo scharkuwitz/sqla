@@ -79,6 +79,6 @@ def build_agent(settings: Settings, db_config: DatabaseConfig, schema_text: str)
         name="Workhub analyst agent",
         instructions=instructions,
         model=settings.agent_model,
-        # model_settings=ModelSettings(reasoning=Reasoning(effort=settings.reasoning_effort)),
+        model_settings=ModelSettings(reasoning=Reasoning(effort=settings.reasoning_effort)),
         tools=ALL_TOOLS,
     )

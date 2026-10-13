@@ -1,5 +1,8 @@
 import asyncio
+
+import os
 import time
+import anyio
 import logging
 
 from workhub_agent.deps import AgentDeps
@@ -11,9 +14,14 @@ from agents import Agent, gen_trace_id, Runner, RunConfig
 from datetime import datetime, UTC
 from typing import Any, Literal
 
+from uuid import UUID
+from workhub_agent.runtime import Runtime
+from workhub_agent.store import Turn, TurnRecord
+
 logger = logging.getLogger(__name__)
 
 USER_ERR = "Уучлаарай, AI процессийн явцад алдаа гарлаа. Дараа дахин оролдоно уу."
+MAX_HISTORY_ANSWER_CHARS = 4000
 
 def _field(obj: Any, name: str) -> Any:
     if isinstance(obj, dict):
@@ -42,33 +50,46 @@ class _Emitter:
         self.current_status = kind
         return self.event(kind)
 
+def _as_input(history: list[tuple[str, str]], question: str) -> list[dict[str, str]]:
+    """Past turns as user/assistant messages - Second class citizens."""
+    items: list[dict[str, str]] = []
+    for past_question, past_answer in history:
+        items.append({"role": "user", "content": past_question})
+        items.append({"role": "assistant", "content": past_answer[:MAX_HISTORY_ANSWER_CHARS]})
+    items.append({"role": "user", "content": question})
+    return items
+
 async def stream_agent_events(
-        agent: Agent[AgentDeps],
+        runtime: Runtime,
         question: str, 
         deps: AgentDeps,
-        run_log_active: bool=False,
+        conversation_id: UUID,
     ) -> AsyncGenerator[AgentEvent]:
 
+    user = deps.user
     run_id = gen_trace_id()
-    
-    result = Runner.run_streamed(
-        agent,
-        input=question,
-        context=deps,
-        max_turns=deps.settings.max_turns,
-        run_config=RunConfig(
-            workflow_name="Workhub agent",
-            trace_id=run_id,
-            trace_metadata={"user_id": str(deps.user_id)}
-        ),
-    )
-    emitter = _Emitter(run_id=run_id)
-    started_at, t0 = datetime.now(UTC), time.perf_counter()
+    emitter = _Emitter(run_id)
+    t0 = time.perf_counter()
     tools_used: list[str] = []
     outcome: Literal["completed", "failed", "cancelled"] = "cancelled"
     error: str | None = None
+    result = None
 
     try:
+        history = await runtime.store.history(conversation_id, 5)
+        result = Runner.run_streamed(
+            runtime.agent,
+            input=_as_input(history, question),
+            context=deps,
+            max_turns=deps.settings.max_turns,
+            run_config=RunConfig(
+                workflow_name="Workhub agent",
+                trace_id=run_id,
+                group_id=str(conversation_id),
+                trace_metadata={"user_id": str(user.user_id), "permission": str(user.permission)}
+            ),
+        )
+
         async for event in result.stream_events():
             if event.type == "raw_response_event":
                 kind = event.data.type
@@ -91,7 +112,7 @@ async def stream_agent_events(
                     yield change
 
         outcome = "completed"
-        yield emitter.event("completed")
+        yield emitter.event("completed", str(result.final_output))
 
     except Exception as error:
         outcome, error = "failed", f"{type(error).__name__}: {error}"
@@ -99,7 +120,34 @@ async def stream_agent_events(
         yield emitter.event("failed", USER_ERR)
 
     finally:
-        if not result.is_complete:
+        if result is not None and not result.is_complete:
             result.cancel()
+        
+        usage = result.context_wrapper.usage if result is not None else None
+        record = TurnRecord(
+            run_id=run_id,
+            user_id=user.user_id,
+            permission=user.permission,
+            question=question,
+            answer=str(result.final_output) if outcome == "completed" else None,
+            outcome=outcome,
+            error=error,
+            tools_used=tools_used,
+            model_calls=usage.requests if usage else 0,
+            input_tokens=usage.input_tokens if usage else 0,
+            output_tokens=usage.output_tokens if usage else 0,
+            duration_ms=round((time.perf_counter() - t0) * 1000),
+            worker_pid=os.getpid(),
+        )
 
-        usage = result.context_wrapper.usage
+        with anyio.CancelScope(shield=True):
+            try:
+                await runtime.store.save_turn(conversation_id, record)
+            except Exception:
+                logger.exception("Could not save turn %s", run_id)
+
+        logger.info(
+            f"run %s %s user=%s level=%s %dms tools=%s", 
+            run_id, outcome, user.user_id, user.permission, 
+            record.duration_ms, ",".join(tools_used) or ""
+        )

@@ -1,6 +1,7 @@
 import argparse
 import asyncio
-
+from uuid import UUID
+from workhub_agent.auth import UserClaims
 from workhub_agent.events import AgentEvent
 from workhub_agent.runtime import open_runtime
 from workhub_agent.settings import get_settings
@@ -26,17 +27,30 @@ def render(event: AgentEvent) -> None:
     elif event.kind == "failed":
         print(f"\n\n❌ {event.text} · run {event.run_id}")
 
-async def main(question: str, user_id: int | None) -> None:
+async def main(user: UserClaims, conversation_id: UUID | None = None) -> None:
     async with open_runtime(get_settings()) as runtime:
-        async for event in stream_agent_events(runtime.agent, question, runtime.deps_for(user_id)):
-            render(event)
+        while question := input(">Та: "):
+            if question.strip().lower == "exit":
+                break
+            if conversation_id is None:
+                conversation_id = (await runtime.store.create(user)).id
+                print(f"{DIM}шинэ харилцан яриа үүсгэлээ {conversation_id} - дараагийн удаа --conversation дээр энэ ID-г явуул.")
+            elif not await runtime.store.is_owner(conversation_id, user.user_id):
+                raise SystemExit("Харилцан ярианы ID хүчингүй байна.")
+            async for event in stream_agent_events(runtime, question, runtime.deps_for(user), conversation_id):
+                render(event)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ask Workhub agent a question.")
-    parser.add_argument("--user", type=int, default=1234)
+    
+    parser.add_argument("--user", type=int, default=18625)
+    parser.add_argument("--company", type=int, default=20)
+    parser.add_argument("--permission", type=int, choices=[1, 2, 3], default=3)
+    parser.add_argument("--conversation", type=UUID, default=None)
+
     args = parser.parse_args()
 
-    question = input("> ")
+    user = UserClaims(user_id=args.user, company_id=args.company, permission=args.permission)
 
-    asyncio.run(main(question, args.user))
+    asyncio.run(main(user, args.conversation))

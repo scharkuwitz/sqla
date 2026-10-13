@@ -20,6 +20,8 @@ from workhub_agent.settings import Settings
 from workhub_agent.auth import UserClaims
 from workhub_agent.store import ConversationStore
 
+logger = logging.getLogger("workhub.runtime")
+
 @dataclass(frozen=True)
 class Runtime:
     """
@@ -47,11 +49,21 @@ async def open_runtime(settings: Settings) -> AsyncGenerator[Runtime]:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s [pid %(process)d] %(name)s: %(message)s",
     )
+
+    logger.info("✔️ Application runtime is being set up.")
+
     configure_openai(settings)
     db_config = load_database_config(settings.schema_config_path)
+    
+    logger.info("✔️ Database configuration read successfully.")
+    
     async with open_pool(settings) as pool:
+        logger.info("✔️ Database pool has been prepared.")
         store = ConversationStore(pool)
         await store.ensure_schema()
+        logger.info("✔️ Conversation database schema is set up successfully.")
         schema_text = await load_schema_text(pool, db_config) # once per process
         agent = build_agent(settings, db_config, schema_text)
+        logger.info("✔️ Agent has been built with no problem!")
+        logger.info("Yielding runtime...")
         yield Runtime(settings=settings, db_config=db_config, agent=agent, pool=pool, store=store)
