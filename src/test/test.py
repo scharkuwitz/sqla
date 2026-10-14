@@ -1,14 +1,22 @@
 from workhub_agent.settings import get_settings
 from workhub_agent.auth import decode_token, UserClaims
 
+from collections.abc import AsyncGenerator
+
+import asyncio
+import random
+
+choices = [0.2, 0.8, 1.5, 3.2, 2.1, 0.5]
+
+async def stream_tokens(n: int) -> AsyncGenerator[dict[str, str | int], None]:
+    for i in range(n):
+        await asyncio.sleep(random.choice(choices))
+        yield {"type": "int", "data": i}
+
+async def main():
+    async for t in stream_tokens(10):
+        print(t)
+    
+
 if __name__ == "__main__":
-    secret = get_settings().jwt_secret.get_secret_value()
-    token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxMjY4MSwiY29tcGFueV9pZCI6MjAsInBlcm1pc3Npb24iOjIsImV4cCI6MTc5MTc5Nzc4Nn0.A4ma3x6YlVBAa6eS9WAQfpiAfu0HAENlbK550FCwNmQ"
-    try:
-        uclaim = decode_token(
-            token,
-            secret,
-            require_exp=False,
-        )
-    except Exception as error:
-        print(error)
+    asyncio.run(main())

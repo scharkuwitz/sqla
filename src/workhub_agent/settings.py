@@ -25,13 +25,13 @@ class Settings(BaseSettings):
     # run_log_dir: Path = Path("logs")
 
     # LLM
-    agent_model: str = "gpt-4.1-mini"
-    reasoning_effort: Literal["none", "low", "medium", "high"] = "none"
-    max_turns: int = 10
+    agent_model: str = "gpt-5.6-luna"
+    reasoning_effort: Literal["low", "medium", "high"] = "low"
+    max_turns: int = 15
 
     # Database
     db_pool_min_size: int = 1
-    db_pool_max_size: int = 8
+    db_pool_max_size: int = 10
     statement_timeout_ms: int = 15_000
     max_results_rows: int = 100
 

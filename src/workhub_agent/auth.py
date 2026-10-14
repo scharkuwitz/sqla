@@ -38,7 +38,7 @@ def decode_token(token: str, secret: str, *, require_exp: bool) -> UserClaims:
     except (jwt.InvalidTokenError, ValidationError) as error:
         raise InvalidToken(str(error)) from error
 
-def create_token(claims: UserClaims, secret: str, ttl: timedelta = timedelta(hours=1)) -> str:
+def create_token(claims: UserClaims, secret: str, ttl: timedelta = timedelta(days=14)) -> str:
     payload = claims.model_dump(mode="json") | {"exp": datetime.now(UTC) + ttl}
     return jwt.encode(payload, secret, algorithm=ALGORITHM)
 
