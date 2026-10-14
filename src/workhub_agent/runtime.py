@@ -60,8 +60,10 @@ async def open_runtime(settings: Settings) -> AsyncGenerator[Runtime]:
     async with open_pool(settings) as pool:
         logger.info("✔️ Database pool has been prepared.")
         store = ConversationStore(pool)
+
         await store.ensure_schema()
         logger.info("✔️ Conversation database schema is set up successfully.")
+        
         schema_text = await load_schema_text(pool, db_config) # once per process
         agent = build_agent(settings, db_config, schema_text)
         logger.info("✔️ Agent has been built with no problem!")

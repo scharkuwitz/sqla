@@ -5,16 +5,14 @@ global_notes: |
   and other identical requests across dozens of companies (hotel chain, 
   dairy manufacturing, restaurants, mining, ...) with different 
   departments.
-  For now, we focus on purchase request records of request table and its
-  related metadata such as workflow status and department names.
 
 tables:
   request:
-    description: One row per request of any type. The root of provenance.
+    description: One row per request of any type. Not only requests, other types of new records like purchase orders get a new request. Look at related_table attribute for what it corresponds to. Treat this table as your entrypoint to obtaining a highly accurate subset of requests and orders so that you can explore further relevant information in different tables.
     columns:
       title: Free text, dirty. Combine with description and treat as unstructured.
       description: Free text, dirty, mostly empty. Use in concatenation with title.
-      related_table: Request kind. Filter by 'purchase_request' for now.
+      related_table: Request kind. 'purchase_request' (худалдан авалтын хүсэлт or татан авалт), 'purchase_order' (худалдан авалтын захиалга or just ХА захиалга, ХА газрын үйл ажиллагаа), 'payment_request' (төлбөрийн хүсэлт), 'order_request' (засварын хүсэлт, only at Ramada hotel at the moment) etc. In other words, any request or order the employees want resolved are recorded with the classification of 'related_table'. This related table is exactly where you can find further info. For example, if an employee asks a question related to purchase orders, this requet table is first queried for the requests related to them or their companies. Then particular tables like purchase_order can be consulted for detailed info. Again, unless strictly dependent, try to collect data simultaneously, like user info or company info etc.
       status_id: Joins with workflow_status.id; use workflow_status.name for status name. 
       company_id: Joins with department.department_id; use department.department_name for company name.
       purchase_type_id: joins with purchase_type.id; (parts, raw materials, food)
@@ -30,6 +28,17 @@ tables:
       is_done: Whether the item request is approved.
       quantity: Respective of measure_id.
       measure_id: joins with ref_measure.id; use ref_name to make qualitative sense.
+
+  purchase_order:
+    description: purchase orders created. A new purchase order becomes a request record with related_table set to 'purchase_order'.
+    columns:
+      request_id: pertains to request.id.
+      item_name: free text, don't rely on its distinctiveness.
+      description: free text, don't rely much. Use with item_name.
+      specification: free text, mostly null.
+      measure_id: connects to ref_measure.id.
+      quantity: ordered amount or quantity, relative to measure_id.
+      total_price: self-explanatory.
 
   purchase_type:
     description: Metadata for purchase type;
@@ -60,6 +69,14 @@ tables:
 
   ref_measure:
     description: Unit of measurement for requested items.
+
+  users:
+    description: consult users table for user info. However, never use sensitive fields like password even if they're hashed. 
+    columns:
+      id: user_id given in your context, filter by it
+      user_name: user code to enter Workhub system.
+      position_name: what their roles are.
+  
 
 row_filters:
   1: # employee: own records

@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from workhub_agent.auth import UserClaims
 
 SCHEMA_SQL = """
-CREATE SCHEMA IF NOT EXISTS agent;
 
 CREATE TABLE IF NOT EXISTS agent.conversations (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
