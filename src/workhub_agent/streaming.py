@@ -81,8 +81,7 @@ async def stream_agent_events(
             runtime.agent,
             input=_as_input(history, question),
             context=deps,
-            #max_turns=deps.settings.max_turns,
-            max_turns=None, # I think this is the best at the moment.
+            max_turns=deps.settings.max_turns,
             run_config=RunConfig(
                 workflow_name="Workhub agent",
                 trace_id=run_id,

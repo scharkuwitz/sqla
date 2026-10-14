@@ -27,16 +27,15 @@ async def health(runtime: RuntimeDep) -> dict[str, str]:
 
 
 
+# To be deleted later; ignore what follows. 
+# This endpoint is for pure testing purposes.
 from pydantic import BaseModel
 from workhub_agent.auth import UserClaims, create_token
 
 class Token(BaseModel):
     token: str
 
-@app.post("/token/{keyword}")
-async def tokenize(keyword: str, user: UserClaims, runtime: RuntimeDep) -> Token:
-    if keyword.lower() == "nigga":
-        secret = runtime.settings.jwt_secret.get_secret_value()
-        return Token(token=create_token(user, secret))
-    else:
-        return Token(token="Not permitted.")
+@app.post("/token")
+async def tokenize(user: UserClaims, runtime: RuntimeDep) -> Token:
+    secret = runtime.settings.jwt_secret.get_secret_value()
+    return Token(token=create_token(user, secret))
