@@ -22,7 +22,6 @@ class Settings(BaseSettings):
 
     # Files
     schema_config_path: Path = Path("config/database.yaml")
-    # run_log_dir: Path = Path("logs")
 
     # LLM
     agent_model: str = "gpt-5.6-luna"
