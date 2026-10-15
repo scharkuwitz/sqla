@@ -2,16 +2,13 @@
 services:
   agent:
     build: .
-    image: workhub-agent:latest
+    image: workhub_agent:product
     env_file: .env                       # local convenience; in production inject env vars or secrets
     environment:
       WEB_CONCURRENCY: "4"
-    ports:
-      - "8000:8000"
-    # volumes:
-    #   - ./config:/app/config:ro        # uncomment to edit the YAML without rebuilding
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    # ports:
+    #  - "8080:8080"
+    network_mode: host
     logging:                             # operational logs (stderr) only; run records live in PostgreSQL
       driver: json-file
       options:
