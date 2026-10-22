@@ -15,10 +15,15 @@ STATUS_LABELS: dict[str, str] = {
     "schema_lookup": "📋 Өгөгдлийн санг судалж байна…",
     "working": "⚙️ Боловсруулж байна…",
     "drafting_response": "📧 Хариултыг бэлтгэж байна…",
+    "preparing_chart": "📊 График бэлтгэж байна…",
 }
 
 def render(event: AgentEvent) -> None:
-    if event.kind == "token":
+    if event.kind == "chart" and event.chart:
+        c = event.chart
+        print(f"\n{DIM}📈 {c.id}: {c.type} '{c.title}' - {len(c.labels)} points, "
+              f"series {[d.label for d in c.datasets]} ({c.source}){RESET}")
+    elif event.kind == "token":
         print(event.text, end="", flush=True)
     elif event.kind in STATUS_LABELS:
         print(f"\n{DIM}{STATUS_LABELS[event.kind]}{RESET}", flush=True)

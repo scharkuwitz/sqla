@@ -1,6 +1,7 @@
 import asyncio
 
 import os
+import re
 import time
 import anyio
 import logging
@@ -18,7 +19,11 @@ from uuid import UUID
 from workhub_agent.runtime import Runtime
 from workhub_agent.store import Turn, TurnRecord
 
+from workhub_agent.charts import ChartSpec
+
 logger = logging.getLogger(__name__)
+
+CHART_MARKER = re.compile(r"\[\[chart:[^\]]*\]\]")
 
 USER_ERR = "Уучлаарай, AI процессийн явцад алдаа гарлаа. Дараа дахин оролдоно уу."
 MAX_HISTORY_ANSWER_CHARS = 4000
@@ -35,13 +40,14 @@ class _Emitter:
         self.seq = 0
         self.current_status: EventKind | None = None
 
-    def event(self, kind: EventKind, text: str = "") -> AgentEvent:
+    def event(self, kind: EventKind, text: str = "", chart: ChartSpec | None = None) -> AgentEvent:
         self.seq += 1
         return AgentEvent(
             run_id=self.run_id,
             seq=self.seq,
             kind=kind,
             text=text,
+            chart=chart,
         )
 
     def status_change(self, kind: EventKind) -> AgentEvent | None:
@@ -54,8 +60,9 @@ def _as_input(history: list[tuple[str, str]], question: str) -> list[dict[str, s
     """Past turns as user/assistant messages - Second class citizens."""
     items: list[dict[str, str]] = []
     for past_question, past_answer in history:
+        answer = CHART_MARKER.sub("(a chart was shown here)", past_answer)
         items.append({"role": "user", "content": past_question})
-        items.append({"role": "assistant", "content": past_answer[:MAX_HISTORY_ANSWER_CHARS]})
+        items.append({"role": "assistant", "content": answer[:MAX_HISTORY_ANSWER_CHARS]})
     items.append({"role": "user", "content": question})
     return items
 
@@ -71,6 +78,7 @@ async def stream_agent_events(
     emitter = _Emitter(run_id)
     t0 = time.perf_counter()
     tools_used: list[str] = []
+    charts_sent = 0
     outcome: Literal["completed", "failed", "cancelled"] = "cancelled"
     error: str | None = None
     result = None
@@ -111,6 +119,11 @@ async def stream_agent_events(
                 if change := emitter.status_change(status):
                     yield change
 
+            elif event.type == "run_item_stream_event" and event.name == "tool_output":
+                for chart in deps.charts[charts_sent:]:
+                    yield emitter.event("chart", chart=chart)
+                charts_sent = len(deps.charts)
+
         outcome = "completed"
         yield emitter.event("completed", str(result.final_output))
 
@@ -138,6 +151,7 @@ async def stream_agent_events(
             output_tokens=usage.output_tokens if usage else 0,
             duration_ms=round((time.perf_counter() - t0) * 1000),
             worker_pid=os.getpid(),
+            charts=deps.charts,
         )
 
         with anyio.CancelScope(shield=True):

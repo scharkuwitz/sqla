@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -6,6 +6,8 @@ from uuid import UUID
 import asyncpg
 from dataclasses import dataclass
 from workhub_agent.auth import UserClaims
+
+from workhub_agent.charts import ChartSpec
 
 SCHEMA_SQL = """
 
@@ -44,6 +46,7 @@ CREATE TABLE IF NOT EXISTS agent.turns (
 
 CREATE INDEX IF NOT EXISTS turns_by_conversation ON agent.turns (conversation_id, id);
 
+ALTER TABLE agent.turns ADD COLUMN IF NOT EXISTS charts jsonb NOT NULL DEFAULT '[]';
 """
 
 class Conversation(BaseModel):
@@ -58,6 +61,7 @@ class Turn(BaseModel):
     answer: str | None
     outcome: str
     created_at: datetime
+    charts: list[ChartSpec] = Field(default_factory=list)
 
 class TurnRecord(BaseModel):
     """Everything about one run."""
@@ -74,6 +78,7 @@ class TurnRecord(BaseModel):
     output_tokens: int
     duration_ms: int
     worker_pid: int
+    charts: list[ChartSpec] = Field(default_factory=list)
 
 @dataclass(frozen=True)
 class ConversationStore:
@@ -111,7 +116,7 @@ class ConversationStore:
 
     async def turns(self, conversation_id: UUID, limit: int = 100) -> list[Turn]:
         rows = await self.pool.fetch(
-            "SELECT run_id, question, answer, outcome, created_at FROM agent.turns " \
+            "SELECT run_id, question, answer, outcome, created_at, charts FROM agent.turns " \
             "WHERE conversation_id = $1 ORDER BY id LIMIT $2", conversation_id, limit,
         )
         return [Turn.model_validate(dict(row)) for row in rows]
@@ -139,14 +144,14 @@ class ConversationStore:
                     INSERT INTO agent.turns(conversation_id, run_id, user_id, 
                         permission, question, answer, outcome, error, tools_used, 
                         model_calls, input_tokens, output_tokens, 
-                        duration_ms, worker_pid)
-                    VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                        duration_ms, worker_pid, charts)
+                    VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
                     """,
                     conversation_id,
                     record.run_id, record.user_id, record.permission, record.question,
                     record.answer, record.outcome, record.error, record.tools_used,
                     record.model_calls, record.input_tokens, record.output_tokens,
-                    record.duration_ms, record.worker_pid,
+                    record.duration_ms, record.worker_pid, [chart.model_dump(mode="json") for chart in record.charts]
                 )
 
                 await conn.execute(
