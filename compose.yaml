@@ -2,14 +2,17 @@
 services:
   agent:
     build: .
-    image: workhub_agent:product
-    env_file: .env                       # local convenience; in production inject env vars or secrets
+    image: workhub_agent:latest
+    env_file: .env
     environment:
       WEB_CONCURRENCY: "4"
-    # ports:
-    #  - "8080:8080"
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+     - "8080:8080"
     network_mode: host
-    logging:                             # operational logs (stderr) only; run records live in PostgreSQL
+    logging:
       driver: json-file
       options:
         max-size: "10m"

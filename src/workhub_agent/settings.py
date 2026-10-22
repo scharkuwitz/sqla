@@ -24,9 +24,11 @@ class Settings(BaseSettings):
     schema_config_path: Path = Path("config/database.yaml")
 
     # LLM
-    agent_model: str = "gpt-5.6-luna"
-    reasoning_effort: Literal["low", "medium", "high"] = "low"
-    max_turns: int = 15
+    agent_model: str = "gpt-6-luna"
+    reasoning_effort: Literal["low", "medium", "high"] = "medium"
+    max_turns: int = 20
+    max_charts_per_answer: int = 3
+    max_chart_points: int = 60 # bars, points or slices along the x axis
 
     # Database
     db_pool_min_size: int = 1

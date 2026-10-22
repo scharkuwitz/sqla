@@ -9,6 +9,13 @@ from typing import Any
 from workhub_agent.settings import Settings, get_settings
 from workhub_agent.sql_guard import check_query
 
+async def _init_connection(conn: asyncpg.Connection) -> None:
+    await conn.set_type_codec(
+        "jsonb", schema="pg_catalog",
+        encoder=lambda value: json.dumps(value, ensure_ascii=False),
+        decoder=json.loads,
+    )
+
 @asynccontextmanager
 async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool, None]:
 
@@ -18,6 +25,7 @@ async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool, None]:
         max_size=settings.db_pool_max_size,
         server_settings={"application_name": "workhub-agent"},
         command_timeout=30,
+        init=_init_connection,
     )
     try:
         yield pool
@@ -31,8 +39,9 @@ class QueryResult:
     rows: list[list[Any]]
     truncated: bool
 
-    def to_json(self) -> str:
-        payload: dict[str, Any] = {
+    def to_json(self, result_id: str | None = None) -> str:
+        payload: dict[str, Any] = {"result_id": result_id} if result_id else {}
+        payload |= {
             "columns": self.columns,
             "rows": self.rows,
             "row_count": len(self.rows),

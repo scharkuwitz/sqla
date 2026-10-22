@@ -1,10 +1,12 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import asyncpg
 
 from workhub_agent.config import DatabaseConfig
 from workhub_agent.settings import Settings
 from workhub_agent.auth import UserClaims
+
+from workhub_agent.charts import ChartSpec, SavedResult
 
 @dataclass
 class AgentDeps:
@@ -13,3 +15,7 @@ class AgentDeps:
     db_config: DatabaseConfig
     settings: Settings
     user: UserClaims
+    # Per answer dashboard data.
+    # Empty at the start of a question.
+    results: dict[str, SavedResult] = field(default_factory=dict)
+    charts: list[ChartSpec] = field(default_factory=list)
