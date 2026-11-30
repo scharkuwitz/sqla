@@ -1,7 +1,7 @@
 [project]
 name = "workhub-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "Streaming text-to-SQL analyst agent with charts for the Workhub request-approval database"
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE.md"]
