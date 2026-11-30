@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     conversation_list_limit: int = 50
     turn_list_limit: int = 100
 
+    # Observability: serve the stream viewer page at /viewer/
+    stream_viewer: bool = False
+
     @field_validator("timezone")
     @classmethod
     def _known_timezone(cls, value: str) -> str:

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from workhub_agent.api.conversations import router as conversations_router
 from workhub_agent.api.dependencies import RuntimeDep
+from workhub_agent.api.viewer import router as viewer_router
 from workhub_agent.runtime import Runtime, open_runtime
 from workhub_agent.settings import get_settings
 
@@ -17,6 +18,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[dict[str, Runtime]]:
 
 app = FastAPI(title="Workhub Consultant Chatbot", lifespan=lifespan)
 app.include_router(conversations_router)
+app.include_router(viewer_router)
 
 
 @app.get("/health")

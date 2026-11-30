@@ -73,6 +73,7 @@ Every endpoint except `/health` expects `Authorization: Bearer <JWT>`, signed wi
 | `POST` | `/conversations/{id}/ask` | Ask a question; streams the answer as SSE. Body: `{"question": "..."}` |
 | `DELETE` | `/conversations/{id}` | Soft-delete a conversation |
 | `GET` | `/health` | Checks the database connection |
+| `GET` | `/viewer/` | Stream viewer page, only when `STREAM_VIEWER=true` (see below) |
 
 Conversations are visible only to the user who created them. Another user's conversation returns 404.
 
@@ -94,6 +95,12 @@ Conversations are visible only to the user who created them. Another user's conv
 | `failed` | Final event. `text` is a user-facing error message. |
 
 `run_id` matches the OpenAI trace ID and the `run_id` stored in `agent.turns`.
+
+The status text comes from the `status` argument that every tool requires, so there is no fixed list of statuses: the model describes each step in its own words. Between a question and the first tool call nothing is sent while the model plans; clients should show their own waiting indicator.
+
+### Stream viewer
+
+With `STREAM_VIEWER=true` in `.env`, `/viewer/` serves a small observability page (`src/workhub_agent/api/stream_viewer/`: HTML, CSS and JS, no build step). Paste a JWT (`uv run python -m workhub_agent.auth --user … --company … --permission …`), pick or create a conversation and ask: it shows the live status, every event with its timing, the answer rendered as markdown with its charts, and run metrics (time to first status and first token, totals). Stop aborts the stream, which the server records as a cancelled turn. Chart.js, marked and DOMPurify load from jsDelivr, pinned with SRI hashes. Keep it off in production.
 
 ## The system prompt
 
