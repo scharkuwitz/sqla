@@ -3,16 +3,15 @@ import os
 import re
 import time
 from collections.abc import AsyncGenerator
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 import anyio
-from agents import RunConfig, Runner, TResponseInputItem, gen_trace_id
+from agents import Agent, RunConfig, Runner, StreamEvent, TResponseInputItem, gen_trace_id
 
 from workhub_agent.charts import ChartSpec
 from workhub_agent.deps import AgentDeps
 from workhub_agent.events import STATUS_FOR_TOOL, AgentEvent, EventKind
-from workhub_agent.runtime import Runtime
 from workhub_agent.store import TurnRecord
 
 logger = logging.getLogger(__name__)
@@ -22,35 +21,65 @@ CHART_MARKER = re.compile(r"\[\[chart:[^\]]*\]\]")
 USER_ERR = "Уучлаарай, AI процессийн явцад алдаа гарлаа. Дараа дахин оролдоно уу."
 
 
+class TurnStore(Protocol):
+    """The part of ConversationStore a run needs."""
+
+    async def history(self, conversation_id: UUID, limit: int) -> list[tuple[str, str]]: ...
+
+    async def save_turn(self, conversation_id: UUID, record: TurnRecord) -> None: ...
+
+
 def _field(obj: Any, name: str) -> Any:
     if isinstance(obj, dict):
         return obj.get(name)
-    return getattr(obj, name)
+    return getattr(obj, name, None)
 
 
-class _Emitter:
-    """Numbers events in a run. Avoids repeating the same status."""
+class EventTranslator:
+    """Turns the SDK stream events of one run into numbered AgentEvents. No I/O.
 
-    def __init__(self, run_id: str) -> None:
+    Status events are sent only when the status changes. Charts that the render_chart tool
+    appended to `charts` (the run's `AgentDeps.charts`) are sent after the next tool output.
+    """
+
+    def __init__(self, run_id: str, charts: list[ChartSpec]) -> None:
         self.run_id = run_id
         self.seq = 0
         self.current_status: EventKind | None = None
+        self.tools_used: list[str] = []
+        self._charts = charts
+        self._charts_sent = 0
 
     def event(self, kind: EventKind, text: str = "", chart: ChartSpec | None = None) -> AgentEvent:
         self.seq += 1
-        return AgentEvent(
-            run_id=self.run_id,
-            seq=self.seq,
-            kind=kind,
-            text=text,
-            chart=chart,
-        )
+        return AgentEvent(run_id=self.run_id, seq=self.seq, kind=kind, text=text, chart=chart)
 
-    def status_change(self, kind: EventKind) -> AgentEvent | None:
+    def _status(self, kind: EventKind) -> list[AgentEvent]:
         if kind == self.current_status:
-            return None
+            return []
         self.current_status = kind
-        return self.event(kind)
+        return [self.event(kind)]
+
+    def translate(self, sdk_event: StreamEvent) -> list[AgentEvent]:
+        if sdk_event.type == "raw_response_event":
+            data = sdk_event.data
+            if data.type == "response.output_text.delta":
+                return [*self._status("drafting_response"), self.event("token", data.delta)]
+            if data.type == "response.created":
+                return self._status("thinking")
+
+        elif sdk_event.type == "run_item_stream_event":
+            if sdk_event.name == "tool_called":
+                raw = sdk_event.item.raw_item
+                tool = str(_field(raw, "name") or _field(raw, "type"))
+                self.tools_used.append(tool)
+                return self._status(STATUS_FOR_TOOL.get(tool, "working"))
+            if sdk_event.name == "tool_output":
+                new_charts = self._charts[self._charts_sent :]
+                self._charts_sent = len(self._charts)
+                return [self.event("chart", chart=chart) for chart in new_charts]
+
+        return []
 
 
 def _as_input(
@@ -67,27 +96,27 @@ def _as_input(
 
 
 async def stream_agent_events(
-    runtime: Runtime,
+    agent: Agent[AgentDeps],
+    store: TurnStore,
     question: str,
     deps: AgentDeps,
     conversation_id: UUID,
 ) -> AsyncGenerator[AgentEvent]:
-
+    """Run the agent on one question and stream its events. The turn is saved to `store` in
+    every case: completed, failed, or cancelled because the consumer stopped iterating."""
     user = deps.user
     run_id = gen_trace_id()
-    emitter = _Emitter(run_id)
+    translator = EventTranslator(run_id, deps.charts)
     t0 = time.perf_counter()
-    tools_used: list[str] = []
-    charts_sent = 0
     outcome: Literal["completed", "failed", "cancelled"] = "cancelled"
     error: str | None = None
     result = None
 
     try:
         settings = deps.settings
-        history = await runtime.store.history(conversation_id, settings.history_turns)
+        history = await store.history(conversation_id, settings.history_turns)
         result = Runner.run_streamed(
-            runtime.agent,
+            agent,
             input=_as_input(history, question, max_answer_chars=settings.history_answer_max_chars),
             context=deps,
             max_turns=settings.max_turns,
@@ -99,41 +128,19 @@ async def stream_agent_events(
             ),
         )
 
-        async for event in result.stream_events():
-            if event.type == "raw_response_event":
-                data = event.data
-                if data.type == "response.output_text.delta":
-                    if change := emitter.status_change("drafting_response"):
-                        yield change
-
-                    yield emitter.event("token", data.delta)
-
-                elif data.type == "response.created":
-                    if change := emitter.status_change("thinking"):
-                        yield change
-
-            elif event.type == "run_item_stream_event" and event.name == "tool_called":
-                raw = event.item.raw_item
-                tool = str(_field(raw, "name") or _field(raw, "type"))
-                tools_used.append(tool)
-                status = STATUS_FOR_TOOL.get(tool, "working")
-                if change := emitter.status_change(status):
-                    yield change
-
-            elif event.type == "run_item_stream_event" and event.name == "tool_output":
-                for chart in deps.charts[charts_sent:]:
-                    yield emitter.event("chart", chart=chart)
-                charts_sent = len(deps.charts)
+        async for sdk_event in result.stream_events():
+            for event in translator.translate(sdk_event):
+                yield event
 
         outcome = "completed"
-        yield emitter.event("completed", str(result.final_output))
+        yield translator.event("completed", str(result.final_output))
 
     except Exception as exc:
         # Must not be named `error`: Python unbinds the `except ... as` name when the
         # block ends, which made the `finally` below raise UnboundLocalError.
         outcome, error = "failed", f"{type(exc).__name__}: {exc}"
         logger.exception("Agent run %s failed.", run_id)
-        yield emitter.event("failed", USER_ERR)
+        yield translator.event("failed", USER_ERR)
 
     finally:
         if result is not None and not result.is_complete:
@@ -150,7 +157,7 @@ async def stream_agent_events(
             else None,
             outcome=outcome,
             error=error,
-            tools_used=tools_used,
+            tools_used=translator.tools_used,
             model_calls=usage.requests if usage else 0,
             input_tokens=usage.input_tokens if usage else 0,
             output_tokens=usage.output_tokens if usage else 0,
@@ -161,7 +168,7 @@ async def stream_agent_events(
 
         with anyio.CancelScope(shield=True):
             try:
-                await runtime.store.save_turn(conversation_id, record)
+                await store.save_turn(conversation_id, record)
             except Exception:
                 logger.exception("Could not save turn %s", run_id)
 
@@ -172,5 +179,5 @@ async def stream_agent_events(
             user.user_id,
             user.permission,
             record.duration_ms,
-            ",".join(tools_used) or "",
+            ",".join(translator.tools_used) or "",
         )

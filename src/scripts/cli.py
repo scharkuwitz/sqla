@@ -50,7 +50,7 @@ async def main(user: UserClaims, conversation_id: UUID | None = None) -> None:
             elif not await runtime.store.is_owner(conversation_id, user.user_id):
                 raise SystemExit("Харилцан ярианы ID хүчингүй байна.")
             async for event in stream_agent_events(
-                runtime, question, runtime.deps_for(user), conversation_id
+                runtime.agent, runtime.store, question, runtime.deps_for(user), conversation_id
             ):
                 render(event)
 

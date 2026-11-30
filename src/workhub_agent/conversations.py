@@ -45,7 +45,8 @@ async def ask(
     runtime: RuntimeDep,
     deps: AgentDepsDep,
 ) -> AsyncIterable[ServerSentEvent]:
-    async for event in stream_agent_events(runtime, body.question, deps, conversation_id):
+    events = stream_agent_events(runtime.agent, runtime.store, body.question, deps, conversation_id)
+    async for event in events:
         yield ServerSentEvent(data=event, event=event.kind)
 
 
