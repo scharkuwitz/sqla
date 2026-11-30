@@ -9,8 +9,9 @@ def render_table(name: str, columns: list[tuple[str, str]], semantics: TableSema
     if semantics.description:
         lines.append(semantics.description.strip())
 
-    x = [f"{column} {type_}" for column, type_ in columns]
-    lines.append("Columns: " + ", ".join(x))
+    hidden = {name.lower() for name in semantics.hidden_columns}
+    shown = [f"{column} {type_}" for column, type_ in columns if column.lower() not in hidden]
+    lines.append("Columns: " + ", ".join(shown))
     if semantics.columns:
         lines.append("Key columns:")
         lines.extend(f"- {column}: {meaning}" for column, meaning in semantics.columns.items())

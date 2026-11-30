@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,6 +24,10 @@ class Settings(BaseSettings):
 
     # Files
     schema_config_path: Path = Path("config/database.yaml")
+    prompt_path: Path = Path("config/prompt.md")
+
+    # Business timezone: decides what "today" means in the prompt
+    timezone: str = "Asia/Ulaanbaatar"
 
     # LLM
     agent_model: str = "gpt-6-luna"
@@ -45,6 +50,15 @@ class Settings(BaseSettings):
     # API listing limits
     conversation_list_limit: int = 50
     turn_list_limit: int = 100
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError(f"TIMEZONE is not a known IANA zone: {value!r}") from error
+        return value
 
     @field_validator("jwt_secret")
     @classmethod

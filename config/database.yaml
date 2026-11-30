@@ -1,85 +1,224 @@
 global_notes: |
-  Workhub, Max Group's internal business process automation platform,
-  keeps track various requests that are submitted, checked, verified and
-  approved in the organization, including purchase, payment, shipment
-  and other identical requests across dozens of companies (hotel chain, 
-  dairy manufacturing, restaurants, mining, ...) with different 
-  departments.
+  Workhub is Max Group's internal business-process platform. Employees of dozens of companies (hotels, dairy, restaurants, mining and others) submit requests that are checked, approved and fulfilled through an approval workflow. Companies, branches and departments are all rows of `department`.
+
+  Every business document is one row of `request`. Its `related_table` says the kind, and the details sit on the row itself or in child tables (see that column). Most `related_table` values are not table names.
+
+  Request status. Join workflow_status on request.status_id and match on `code`, never on name patterns such as '%баталсан%', because intermediate approvals contain that word.
+  - Draft: code NEW. Submitted: code SENT.
+  - Approved: is_done is true and code is not CANCEL. Rejected or cancelled: code CANCEL (ids 4 and 6; the data cannot tell a rejection from a withdrawal). Pending: is_done is false and code is neither NEW nor CANCEL.
+  - Payment requests are paid at code payment_done or EBANK. Order requests finish at task_completed and calls at callCompleted.
+  - Purchase orders and calls have no approval workflow, so is_done does not apply to them.
+
+  Data caveats.
+  - Records may lag behind the calendar. When a recent period returns nothing, check max(created_at) of request and tell the user the date the data runs to.
+  - Company 203 is a test company. Exclude it from comparisons and totals, and refer to it only as «туршилтын компани», never by its number.
+  - Rows are hard-deleted, so child tables can hold orphans. Some request.company_id values are NULL (calls and ideas), and the company-level scope does not include those rows.
+  - request.amount is meaningful only for payment requests. Everywhere else it is NULL or the placeholder 1,500,000, which also occurs on many payment requests.
+  - A few payment amounts are implausibly large (above 1 billion MNT). In totals, report them separately or exclude them and say so.
+  - Amounts are in the currency of request.currency_id. Never add amounts of different currencies. Purchase order lines carry no currency; treat them as MNT and say that this is assumed.
+  - The same item or payment is sometimes cancelled and resubmitted, so raw counts of items or payments can include duplicates. Exclude CANCEL when counting what was actually approved or paid.
+
+  Terms employees use.
+  - Худалдан авалтын хүсэлт (also татан авалт) is related_table 'purchase_request'. Худалдан авалтын захиалга and ХА захиалга are 'purchase_order'. Төлбөрийн хүсэлт is 'payment_request'. Засварын хүсэлт is 'order_request'. Үнийн санал is 'request_for_quotation'. Дуудлага is 'request_calls'. Санаачлага and сайжруулах санал are the 'request' kind. Тээвэр is purchase type 3 and the 'shipment_request' kind.
+  - Компани, Алба, Хэлтэс, Газар and Салбар are the department types 1 to 5.
+  - Төлбөр шилжүүлсэн and И-банкаар гарсан are the statuses payment_done and EBANK. PO үүссэн is the item status po_created. Нярав баталсан is the final status DONEKEEPER of 'request_form' requests.
 
 tables:
   request:
-    description: One row per request of any type. Not only requests, other types of new records like purchase orders get a new request. Look at related_table attribute for what it corresponds to. Treat this table as your entrypoint to obtaining a highly accurate subset of requests and orders so that you can explore further relevant information in different tables.
+    description: One row per business document of any kind (purchase request, purchase order, payment request, and so on). Use it as the entry point, filter by related_table, and take details from the same row or from the child tables named under related_table.
     columns:
-      title: Free text, dirty. Combine with description and treat as unstructured.
-      description: Free text, dirty, mostly empty. Use in concatenation with title.
-      related_table: Request kind. 'purchase_request' (худалдан авалтын хүсэлт or татан авалт), 'purchase_order' (худалдан авалтын захиалга or just ХА захиалга, ХА газрын үйл ажиллагаа), 'payment_request' (төлбөрийн хүсэлт), 'order_request' (засварын хүсэлт, only at Ramada hotel at the moment) etc. In other words, any request or order the employees want resolved are recorded with the classification of 'related_table'. This related table is exactly where you can find further info. For example, if an employee asks a question related to purchase orders, this requet table is first queried for the requests related to them or their companies. Then particular tables like purchase_order can be consulted for detailed info. Again, unless strictly dependent, try to collect data simultaneously, like user info or company info etc.
-      status_id: Joins with workflow_status.id; use workflow_status.name for status name. 
-      company_id: Joins with department.department_id; use department.department_name for company name.
-      purchase_type_id: joins with purchase_type.id; (parts, raw materials, food)
-      is_done: Whether the request has been resolved successfully.
+      related_table: >-
+        Kind of document. 'payment_request': amount, currency_id, payment_type_id and customer_id (payee, rarely set) on this row. 'purchase_request': items in purchase_request. 'purchase_order': lines in purchase_order, supplier in customer_id. 'request_form': warehouse requisition, items in purchase_request. 'shipment_request': shipment, items in purchase_request. 'request_for_quotation': items in purchase_request. 'order_request': repair order, kind in order_type_id (company 22 only). 'request_calls': facility call (company_id is NULL). 'request': idea or suggestion (company_id is NULL). Filter by this column, never by the request_number prefix, because request_form numbers also start with PR-.
+      request_number: Unique business number such as PAY-… or PO-…, the way users refer to a document.
+      title: Free text, dirty. NULL for some kinds. Combine with description and treat as unstructured.
+      description: Free text. Empty for purchase_request and request_form, where the content is in the item rows.
+      status_id: Joins with workflow_status.id. See the status rules in the domain notes.
+      is_done: The approval workflow finished successfully. It matches workflow_instances.status = 'done'. Always false for purchase_order and request_calls. A few rows are true while cancelled, so also exclude code CANCEL.
+      company_id: Joins with department.department_id (always a company, type 1). Use this, not users.company_id, for company analysis. NULL for request_calls and ideas.
+      department_id: Joins with department.department_id; the unit that raised the request (the company itself or a descendant). Roll up with department.parent_id.
+      created_user_id: Joins with users.id; the requester.
+      created_at: When the request was created or submitted.
+      updated_at: Last change.
+      last_approved_date: Time of final approval; NULL before May 2026 and while unapproved. Otherwise use max(workflow_instance_step_actions.acted_at).
+      required_date: Requested deadline. Free-entry, some values are clearly wrong (year 0026 or 42026).
+      is_urgent: Marked urgent by the requester.
+      purchase_type_id: Joins with purchase_type.id. Set only on purchase_request and shipment_request.
+      amount: Payment requests only (see the domain notes about placeholder and outlier values). Currency in currency_id.
+      currency_id: Joins with ref_currency.id. Set on payment requests only.
+      payment_type_id: Joins with payment_type.id. Set on payment requests and, as payment terms, on purchase orders.
+      customer_id: Joins with customer.id. On purchase_order the supplier, on payment_request the payee. Ignore it on purchase_request rows (values do not match).
+      order_type_id: Joins with order_type.id; for order_request only.
+      supplier_name: Free-text supplier on some purchase orders. Prefer customer_id.
+      request_type_id: Kind-dependent lookup (ideas and calls only); not needed for the main request kinds.
 
   purchase_request:
-    description: Each requested item for a purchase request.
+    description: Item lines of four request kinds (purchase_request, request_form, shipment_request, request_for_quotation), many lines per request. Prices are almost never filled; the money is on purchase_order.
     columns:
-      request_id: Refers to request.id;
-      item_name: Free text; use with specification and description.
+      request_id: Joins with request.id. Check request.related_table to know which kind the line belongs to.
+      item_name: Free text, about 12,000 distinct spellings among 28,000 lines. Use ILIKE with specification and description, and treat counts as approximate.
       specification: Free text.
       description: Free text.
-      is_done: Whether the item request is approved.
-      quantity: Respective of measure_id.
-      measure_id: joins with ref_measure.id; use ref_name to make qualitative sense.
+      status_id: Joins with workflow_status.id; the procurement stage of this item ('Assign', 'po_created', 'RFQ_CREATED', 'returned' and others).
+      assign_user_id: Joins with users.id; the buyer handling the item.
+      is_done: The item has been turned into a purchase order or quotation request. It does not mean approved.
+      quantity: Relative to measure_id.
+      measure_id: Joins with ref_measure.id. NULL on shipment items.
+      item_category_id: Joins with ref_item_category.id; 0 or NULL means not set (most lines).
 
   purchase_order:
-    description: purchase orders created. A new purchase order becomes a request record with related_table set to 'purchase_order'.
+    description: Lines of purchase orders, many lines per order. Each order is a request row with related_table 'purchase_order'. This is the table for spend.
     columns:
-      request_id: pertains to request.id.
-      item_name: free text, don't rely on its distinctiveness.
-      description: free text, don't rely much. Use with item_name.
-      specification: free text, mostly null.
-      measure_id: connects to ref_measure.id.
-      quantity: ordered amount or quantity, relative to measure_id.
-      total_price: self-explanatory.
+      request_id: Joins with request.id.
+      item_name: Free text, do not rely on its distinctiveness.
+      description: Free text. Use with item_name.
+      measure_id: Joins with ref_measure.id.
+      quantity: Ordered amount, relative to measure_id.
+      unit_price: Price per unit before discount.
+      total_price: Line total before discount (quantity x unit_price). Zero on orders that are still new.
+      discount_amount: Unit price after discount.
+      total_discount_amount: Line total after discount. Use this for net spend and total_price for gross.
+      item_category_id: Joins with ref_item_category.id; 0 means not set (almost all lines).
 
   purchase_type:
-    description: Metadata for purchase type;
+    description: Purchase types such as parts, raw materials, food and transport. Rows are per company, and a NULL company_id means global.
     columns:
-      id: corresponds to request.purchase_type_id
-      name: type name for purchase type
+      id: Joins with request.purchase_type_id.
+      name: Type name. Casing varies between companies, so group by lower(name).
+      is_internal_purchase: Internal purchase.
 
   workflow_status:
-    description: Metadata for request.status_id; 
+    description: Statuses of requests and of purchase items. Codes are reused, so several ids can share a code, for example CANCEL (ids 4 and 6) and DONE (ids 3 and 7).
     columns:
-      id: corresponds to request.status_id.
-      name: use status name for qualitative reports.
-      code: get insights when name is insufficient.
-      company_id: what company status belongs to; joins with department.department_id.
-  
+      id: Joins with request.status_id, purchase_request.status_id and request_status_logs.
+      name: Display name. Use it to show a status to the user, never to filter.
+      code: Machine code used for filtering. See the status rules in the domain notes.
+      type_id: Joins with workflow_status_type.id; the group the status belongs to.
+      company_id: Owning company (joins with department.department_id). NULL for global statuses.
+
+  workflow_status_type:
+    description: Status groups. 2 purchase stages, 3 tasks, 4 payment-request tasks, 5 meeting decisions.
+
+  workflow_instances:
+    description: One approval run per request (1:1 with request). Purchase orders and calls have none.
+    columns:
+      request_id: Joins with request.id.
+      status: "'new' means approval in progress, 'done' fully approved, 'canceled' rejected or cancelled."
+      created_at: When approval started.
+      updated_at: For status 'done', when the last approval happened, so updated_at - created_at is the total approval time. Meaningful only for done runs.
+
+  workflow_instance_steps:
+    description: Approver steps of a run, ordered by step_order. All steps are created when the run starts.
+    columns:
+      workflow_instance_id: Joins with workflow_instances.id.
+      approver_user_id: Joins with users.id; the person assigned to approve the step.
+      status: "'done' acted on, 'pending' the step currently waiting (exactly one per active run), 'waiting' not reached yet, 'canceled' skipped after a rejection."
+      duration_minutes: Minutes the request waited at this step before the approver acted. Done steps only.
+      created_at: Identical for every step of a run, so it is not the step start time.
+
+  workflow_instance_step_actions:
+    description: Decision options of a step. Every step has an approve and a reject row, and only the one actually taken has status 'done'.
+    columns:
+      workflow_instance_step_id: Joins with workflow_instance_steps.id.
+      status: Always filter status = 'done'. Rows with 'pending' are options that were not taken, so counting without the filter counts every step as both approved and rejected.
+      action_label: "'Батлах' is approve and 'Татгалзах' is reject."
+      user_id: Joins with users.id; who actually acted, which can be a substitute for the assigned approver.
+      acted_at: When the decision was made.
+      comment: Free text, mostly empty; the reason when a request is rejected.
+      mapped_status_id: Joins with workflow_status.id; the status the action set.
+
+  request_status_logs:
+    description: History of status changes, mostly of purchase items after approval (assigned, order created, purchased, delivered). Starts in April 2026, and for payment requests in August 2026. Approvals are not here; they are in the workflow tables.
+    columns:
+      request_id: Joins with request.id.
+      purchase_request_id: Joins with purchase_request.id, the item concerned. On purchase order logs it points to the original purchase request item.
+      old_status_id: Joins with workflow_status.id.
+      new_status_id: Joins with workflow_status.id; the status this change set.
+      created_user_id: Joins with users.id; who changed the status.
+      comment: Free text.
+
+  record_map:
+    description: Links between records. Use it only to follow purchase request items to the purchase order lines created from them.
+    columns:
+      mapping_type: "Always filter on it. 'purchase_request_item_to_order_item' maps purchase_request.id to purchase_order.id. 'purchase_request_to_order' maps purchase_request.id (an item) to the request.id of the purchase order."
+      source_record_id: purchase_request.id for the two mappings above.
+      target_record_id: purchase_order.id or request.id, depending on mapping_type. Links are many-to-many, so count distinct and do not sum purchase_order prices through this table without removing duplicate lines.
+
+  payment_type:
+    description: Payment request types (cash, non-cash transfer, settlement between companies, project payments), set per company. Also the payment terms of purchase orders.
+    columns:
+      id: Joins with request.payment_type_id.
+      name: Type name. The same names repeat across companies, so group by name, not id.
+      company_id: Owning company; joins with department.department_id.
+
+  ref_currency:
+    description: Currencies for request.currency_id (MNT, USD, CNY, EUR, RUB, KRW).
+    columns:
+      currency_code: ISO code. Report amounts per currency.
+      exchange_rate: Unreliable (EUR is stored as 1.00). Do not use it for conversion.
+
+  customer:
+    description: Suppliers and payees, mostly organisations. Reached through request.customer_id.
+    columns:
+      id: Joins with request.customer_id.
+      name: Supplier name, free text with near-duplicates. Group by id and show the name.
+      company_id: The company that registered the supplier. Suppliers are shared, so it need not equal request.company_id.
+    hidden_columns: [phone_number, email, address, first_name, last_name, state_reg_number, user_id]
+
+  ref_item_category:
+    description: Item categories for purchase lines. Only a small share of lines is categorised, so state the coverage when reporting by category and offer purchase_type as the broader view.
+
+  order_type:
+    description: Repair kinds of order_request (carpentry, electrical, plumbing, IT, design, HVAC) via request.order_type_id.
+
   department:
-    description: Not necessarily departments. Administrative granularity like company, branch etc.
+    description: Organisation units (companies, branches, divisions and departments), in a tree through parent_id (at most 3 levels below a company).
     columns:
-      department_id: unique id for department type.
-      title: Title for company or branch or department; use type_id to identify which is it.
-      type_id: joins with department_type.id; identifies its administrative granularity.
+      department_id: The unit's own id. request.company_id and request.department_id join here.
+      parent_id: Parent unit; NULL for companies.
+      department_name: Name of the company, branch or department. Use type_id to tell which.
+      type_id: Joins with department_type.id.
 
   department_type:
-    description: Administrative unit type. Company, office, department etc.
+    description: Unit types. 1 Компани, 2 Алба, 3 Хэлтэс, 4 Газар, 5 Салбар.
     columns:
-      id: joins with department.type_id.
-      name: what type it is.
+      id: Joins with department.type_id.
+      name: Type name.
 
   ref_measure:
-    description: Unit of measurement for requested items.
+    description: Units of measure for item quantities (ширхэг, кг, литр, метр and so on).
+    columns:
+      id: Joins with measure_id of purchase_request and purchase_order.
+      name: Unit name to show to the user.
 
   users:
-    description: consult users table for user info. However, never use sensitive fields like password even if they're hashed. 
+    description: Employees. Use it only to show who a user_id is (for example a requester or approver). Never output contact details or credentials.
     columns:
-      id: user_id given in your context, filter by it
-      user_name: user code to enter Workhub system.
-      position_name: what their roles are.
-  
+      id: The user_id in your context; joins with created_user_id, approver_user_id and similar columns.
+      user_name: Login code in Workhub.
+      position_name: The person's role.
+      company_id: Current company, which can differ from the company of an older request. Use request.company_id for request analysis.
+    hidden_columns:
+      [password, remember_token, keycloak_sub, signature, picture, email, email_verified_at,
+       phone_number, proivder_id, tenant_id, employee_id]
 
 row_filters:
   1: # employee: own records
     request: "created_user_id = {user_id}"
+    purchase_request: "request_id IN (SELECT id FROM request WHERE created_user_id = {user_id})"
+    purchase_order: "request_id IN (SELECT id FROM request WHERE created_user_id = {user_id})"
+    workflow_instances: "request_id IN (SELECT id FROM request WHERE created_user_id = {user_id})"
+    workflow_instance_steps: "workflow_instance_id IN (SELECT w.id FROM workflow_instances w JOIN request r ON r.id = w.request_id WHERE r.created_user_id = {user_id})"
+    workflow_instance_step_actions: "workflow_instance_step_id IN (SELECT s.id FROM workflow_instance_steps s JOIN workflow_instances w ON w.id = s.workflow_instance_id JOIN request r ON r.id = w.request_id WHERE r.created_user_id = {user_id})"
+    request_status_logs: "request_id IN (SELECT id FROM request WHERE created_user_id = {user_id})"
+    record_map: "source_record_id IN (SELECT p.id FROM purchase_request p JOIN request r ON r.id = p.request_id WHERE r.created_user_id = {user_id})"
+    customer: "id IN (SELECT customer_id FROM request WHERE created_user_id = {user_id})"
   2: # company head: own company
     request: "company_id = {company_id}"
+    purchase_request: "request_id IN (SELECT id FROM request WHERE company_id = {company_id})"
+    purchase_order: "request_id IN (SELECT id FROM request WHERE company_id = {company_id})"
+    workflow_instances: "request_id IN (SELECT id FROM request WHERE company_id = {company_id})"
+    workflow_instance_steps: "workflow_instance_id IN (SELECT w.id FROM workflow_instances w JOIN request r ON r.id = w.request_id WHERE r.company_id = {company_id})"
+    workflow_instance_step_actions: "workflow_instance_step_id IN (SELECT s.id FROM workflow_instance_steps s JOIN workflow_instances w ON w.id = s.workflow_instance_id JOIN request r ON r.id = w.request_id WHERE r.company_id = {company_id})"
+    request_status_logs: "request_id IN (SELECT id FROM request WHERE company_id = {company_id})"
+    record_map: "source_record_id IN (SELECT p.id FROM purchase_request p JOIN request r ON r.id = p.request_id WHERE r.company_id = {company_id})"
+    customer: "company_id = {company_id} OR id IN (SELECT customer_id FROM request WHERE company_id = {company_id})"
