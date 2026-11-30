@@ -3,8 +3,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from workhub_agent.conversations import router as conversations_router
-from workhub_agent.dependencies import RuntimeDep
+from workhub_agent.api.conversations import router as conversations_router
+from workhub_agent.api.dependencies import RuntimeDep
 from workhub_agent.runtime import Runtime, open_runtime
 from workhub_agent.settings import get_settings
 

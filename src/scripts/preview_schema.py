@@ -2,9 +2,9 @@
 
 import asyncio
 
-from workhub_agent.config import load_database_config
-from workhub_agent.db import open_pool
-from workhub_agent.schema import load_schema_text
+from workhub_agent.data.config import load_database_config
+from workhub_agent.data.db import open_pool
+from workhub_agent.data.schema import load_schema_text
 from workhub_agent.settings import get_settings
 
 

@@ -3,8 +3,8 @@ from dataclasses import dataclass, field
 import asyncpg
 
 from workhub_agent.auth import UserClaims
-from workhub_agent.charts import ChartSpec, SavedResult
-from workhub_agent.config import DatabaseConfig
+from workhub_agent.data.config import DatabaseConfig
+from workhub_agent.models import ChartSpec, SavedResult
 from workhub_agent.settings import Settings
 
 

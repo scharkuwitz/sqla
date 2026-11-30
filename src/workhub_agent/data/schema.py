@@ -1,7 +1,7 @@
 import asyncpg
 
-from workhub_agent.config import DatabaseConfig, TableSemantics
-from workhub_agent.db import get_table_metadata
+from workhub_agent.data.config import DatabaseConfig, TableSemantics
+from workhub_agent.data.db import get_table_metadata
 
 
 def render_table(name: str, columns: list[tuple[str, str]], semantics: TableSemantics) -> str:

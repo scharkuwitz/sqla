@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from workhub_agent.charts import ChartSpec
+from workhub_agent.models import ChartSpec
 
 EventKind = Literal[
     # action events

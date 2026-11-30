@@ -34,7 +34,7 @@ Settings are read from environment variables, or from a `.env` file in the worki
 uv sync
 cp .env.example .env                       # then fill in the secrets
 uv run python -m workhub_agent.migrate     # create/upgrade the agent schema
-uv run uvicorn workhub_agent.api:app --reload --port 8000
+uv run uvicorn workhub_agent.api.app:app --reload --port 8000
 ```
 
 The app refuses to start while migrations are pending. Run `python -m workhub_agent.migrate --check` to list them without applying anything.
@@ -105,6 +105,23 @@ The app fails at startup if a documented table doesn't exist in the database. To
 ## Database migrations
 
 The service's own tables are created by versioned SQL files in `src/workhub_agent/migrations/` (`NNNN_name.sql`), and applied versions are recorded in `agent.schema_migrations`. To change the schema, add the next numbered file. Don't edit a migration that has already been applied. `python -m workhub_agent.migrate` takes an advisory lock, so running it concurrently is safe.
+
+## Project layout
+
+```
+src/workhub_agent/
+  settings.py, auth.py   configuration and JWT claims
+  runtime.py             per-process wiring: pool, store, agent
+  models.py              value types shared across layers (QueryResult, ChartSpec, ...)
+  migrate.py, migrations/
+  api/                   FastAPI app, routes and request dependencies
+  agent/                 prompt, tools, charts, run context and SSE event streaming
+  data/                  database pool, SQL guard, schema text and its YAML config
+  store/                 conversation and turn persistence
+src/scripts/             manual tools (not packaged)
+```
+
+Imports only point down this chain: `api` → `runtime` → `agent` → `data`, `store` → `models`, `settings`, `auth`. A layer may skip levels, but nothing imports upward.
 
 ## Development
 

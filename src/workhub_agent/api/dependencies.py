@@ -4,8 +4,8 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from workhub_agent.agent.context import AgentDeps
 from workhub_agent.auth import InvalidToken, UserClaims, decode_token
-from workhub_agent.deps import AgentDeps
 from workhub_agent.runtime import Runtime
 
 bearer = HTTPBearer(bearerFormat="JWT")

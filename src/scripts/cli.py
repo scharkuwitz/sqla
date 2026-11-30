@@ -2,11 +2,11 @@ import argparse
 import asyncio
 from uuid import UUID
 
+from workhub_agent.agent.events import AgentEvent
+from workhub_agent.agent.streaming import stream_agent_events
 from workhub_agent.auth import UserClaims
-from workhub_agent.events import AgentEvent
 from workhub_agent.runtime import open_runtime
 from workhub_agent.settings import get_settings
-from workhub_agent.streaming import stream_agent_events
 
 DIM, RESET = "\033[2m", "\033[0m"
 
@@ -50,7 +50,7 @@ async def main(user: UserClaims, conversation_id: UUID | None = None) -> None:
             elif not await runtime.store.is_owner(conversation_id, user.user_id):
                 raise SystemExit("Харилцан ярианы ID хүчингүй байна.")
             async for event in stream_agent_events(
-                runtime, question, runtime.deps_for(user), conversation_id
+                runtime.agent, runtime.store, question, runtime.deps_for(user), conversation_id
             ):
                 render(event)
 

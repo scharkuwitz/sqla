@@ -1,13 +1,11 @@
 import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from typing import Any
 
 import asyncpg
 
+from workhub_agent.models import QueryResult
 from workhub_agent.settings import Settings
-from workhub_agent.sql_guard import check_query
 
 
 async def _init_connection(conn: asyncpg.Connection) -> None:
@@ -36,34 +34,12 @@ async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool]:
         await pool.close()
 
 
-@dataclass
-class QueryResult:
-    columns: list[str]
-    rows: list[list[Any]]
-    truncated: bool
-
-    def to_json(self, result_id: str | None = None) -> str:
-        payload: dict[str, Any] = {"result_id": result_id} if result_id else {}
-        payload |= {
-            "columns": self.columns,
-            "rows": self.rows,
-            "row_count": len(self.rows),
-            "truncated": self.truncated,
-        }
-
-        if self.truncated:
-            payload["hint"] = "Results truncated.Process data efficiently.Use filter or grouping."
-
-        return json.dumps(payload, default=str, ensure_ascii=False)
-
-
 async def fetch(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int) -> QueryResult:
+    """Run a query in a read-only transaction and return at most `max_rows` rows.
 
-    # print(f"Query шалгаж байна")
-    # print(f"\t{sql}")
-    _ = check_query(sql)
-    # print(f"Шалгалт давсан.")
-
+    `sql` must already have gone through `sql_guard.prepare_query`; this function does not
+    validate it again.
+    """
     async with pool.acquire() as conn:
         async with conn.transaction(readonly=True):
             await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")

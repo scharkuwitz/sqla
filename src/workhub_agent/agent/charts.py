@@ -1,46 +1,15 @@
-from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel
-
-from workhub_agent.db import QueryResult
+from workhub_agent.models import ChartSpec, ChartType, Dataset, SavedResult
 
 MAX_SERIES = 8
 MAX_PIE_SLICES = 8
 
-ChartType = Literal["bar", "line", "pie"]
-
 
 class ChartRejected(ValueError):
     """Charts not constructed from the current data."""
-
-
-@dataclass(frozen=True)
-class SavedResult:
-    """DBMS query results with the chart purpose."""
-
-    purpose: str
-    result: QueryResult
-
-
-class Dataset(BaseModel):
-    label: str
-    data: list[float | None]
-
-
-class ChartSpec(BaseModel):
-    """Chart.js graphics specification."""
-
-    id: str
-    type: ChartType
-    title: str
-    labels: list[str]
-    datasets: list[Dataset]
-    x_title: str
-    y_title: str
-    source: str
 
 
 def _number(value: Any, column: str) -> float | None:

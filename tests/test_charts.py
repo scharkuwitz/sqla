@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-from workhub_agent.charts import ChartRejected, SavedResult, build_chart
-from workhub_agent.db import QueryResult
+from workhub_agent.agent.charts import ChartRejected, build_chart
+from workhub_agent.models import QueryResult, SavedResult
 
 
 def saved(columns, rows, truncated=False):
