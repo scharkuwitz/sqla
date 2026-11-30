@@ -1,12 +1,11 @@
 import json
-import asyncio
 import asyncpg
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from workhub_agent.settings import Settings, get_settings
+from workhub_agent.settings import Settings
 from workhub_agent.sql_guard import check_query
 
 async def _init_connection(conn: asyncpg.Connection) -> None:
@@ -102,50 +101,3 @@ async def get_table_metadata(pool: asyncpg.Pool, tables: list[str]) -> dict[str,
     for row in rows:
         columns.setdefault(row["table_name"], []).append((row["column_name"], row["udt_name"]))
     return columns
-    
-
-async def test(safe_query: str, hazard_query: str | None) -> None:
-    settings = get_settings()
-    async with open_pool(settings=settings) as pool:
-        result = await fetch(
-            pool=pool,
-            sql=check_query(safe_query),
-            max_rows=settings.max_results_rows,
-            timeout_ms=settings.statement_timeout_ms
-        )
-
-        print(result.to_json())
-
-        try:
-            await fetch(pool, hazard_query, max_rows=5, timeout_ms=settings.statement_timeout_ms)
-        except asyncpg.PostgresError as error:
-            print(f"Зөвшөөрөхгүй үйлдэл: {type(error).__name__}\nQuery-г зөвшөөрөхгүй:\t{hazard_query}")
-        except Exception as error:
-            print(f"Алдаа: {error}")
-
-async def _f(tables: list[str]) -> None:
-    settings = get_settings()
-    async with open_pool(settings) as pool:
-        _ = await get_table_metadata(pool, tables)
-
-if __name__ == "__main__":
-    safe_qry = """
-    WITH x AS (SELECT status_id, count(*) cnt FROM request
-    WHERE related_table='purchase_request'
-    GROUP BY status_id)
-        SELECT x.*, s.name state FROM x
-        LEFT JOIN workflow_status s
-        ON s.id = x.status_id
-    """
-
-    hazard_qry = """
-    WITH x AS (DELETE FROM workflow_status_type RETURNING *)
-    SELECT * FROM x;
-    """
-    asyncio.run(test(safe_qry, hazard_qry))
-
-    # tables = [
-    #     "department",
-    # ]
-
-    # asyncio.run(_f(tables))

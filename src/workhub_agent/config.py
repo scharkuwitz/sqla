@@ -30,21 +30,3 @@ def load_database_config(path: Path) -> DatabaseConfig:
     with path.open(encoding="utf-8") as f:
         raw = yaml.safe_load(f)
     return DatabaseConfig.model_validate(raw)
-
-if __name__ == "__main__":
-    from workhub_agent.settings import get_settings
-
-    config = load_database_config(get_settings().schema_config_path)
-    print(f"{len(config.tables)} allowed tables.")
-    for name in config.tables.keys():
-        sem = config.semantics_for(name)
-        print(f"> Table name: {name:32}")
-        print(f"> Columns:")
-        for name, desc in sem.columns.items():
-            print(f"\t{name}: {desc}")
-
-    filters1 = config.filters_for(UserClaims(user_id=1552, company_id=20, permission=1))
-    filters2 = config.filters_for(UserClaims(user_id=2, company_id=1, permission=2))
-
-    print(filters1)
-    print(filters2)

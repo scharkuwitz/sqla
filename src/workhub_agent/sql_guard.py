@@ -44,33 +44,3 @@ def apply_row_filters(sql: str, filters: dict[str, str]) -> str:
         table.replace(scoped.subquery(table.alias_or_name))
 
     return tree.sql(dialect="postgres")
-
-
-# if __name__ == "__main__":
-#     cases = {
-#         "plain select":     "select id, amount from request limit 5;",
-#         "cte + join":       "with pr as (select status_id, count(*) as n from request where related_table='purchase_request' group by status_id) select pr.*, s.name status_name from pr left join workflow_status s on pr.status_id=s.id;",
-#         "union":            "select id from request union all select id from purchase_order",
-#         "delete":           "delete from request",
-#         "two statements":   "select 1; drop table requests",
-#         "write in cte":     "with gone as (delete from requests returning *) select * from gone",
-#         "row lock":         "select * from request for update"
-#     }
-
-#     for label, sql in cases.items():
-#         try:
-#             check_query(sql)
-#             print(f"✔️ ТЭНЦСЭН: {label}\n\t➜ {sql.upper()}")
-#         except QueryRejected as error:
-#             print(f"❌ УНАСАН: {label}\n\t➜ {sql.upper()}")
-#             print(f"ШАЛТГААН: {error}")
-
-if __name__ == "__main__":
-    levels = {
-        "employee": {"request": "created_user_id = 1021"},
-        "head": {"request": "company_id = 7"},
-    }
-    sql = "SELECT r.id, pr.item_name FROM request r JOIN purchase_request pr ON pr.request_id = r.id"
-    for level, filters in levels.items():
-        print(f"{level:9}-> {apply_row_filters(check_query(sql), filters)}")
-    print(f"{'master':9}-> {check_query(sql)}")
