@@ -73,6 +73,7 @@ Every endpoint except `/health` expects `Authorization: Bearer <JWT>`, signed wi
 | `POST` | `/conversations/{id}/ask` | Ask a question; streams the answer as SSE. Body: `{"question": "..."}` |
 | `DELETE` | `/conversations/{id}` | Soft-delete a conversation |
 | `GET` | `/health` | Checks the database connection |
+| `GET` | `/viewer/` | Stream viewer page, only when `STREAM_VIEWER=true` (see below) |
 
 Conversations are visible only to the user who created them. Another user's conversation returns 404.
 
@@ -81,18 +82,25 @@ Conversations are visible only to the user who created them. Another user's conv
 `/ask` responds with `text/event-stream`. Each event's name is its `kind`, and its data is a JSON object:
 
 ```json
-{"run_id": "trace_…", "seq": 7, "kind": "token", "text": "…", "chart": null}
+{"run_id": "trace_…", "seq": 7, "kind": "token", "text": "…", "tool": null, "chart": null}
 ```
 
 | Kind | Meaning |
 |---|---|
-| `thinking`, `database_search`, `schema_lookup`, `preparing_chart`, `working`, `drafting_response` | Status changes, sent once each time the status changes |
+| `status` | What the agent is doing now, written by the model itself as one Mongolian sentence in `text` (e.g. «2026 оны төлбөрийн хүсэлтүүдийг сар бүрээр нэгтгэж байна»); `tool` names the tool it called. Sent when a tool call starts; an identical status is not repeated. |
+| `reasoning` | A chunk of the model's reasoning summary in `text`. Only when `REASONING_SUMMARY` is not `none`; the language is not guaranteed. |
 | `token` | A chunk of the markdown answer in `text` |
 | `chart` | A finished chart in `chart` (Chart.js-style `labels` and `datasets`). The answer text places it with a `[[chart:<id>]]` line. |
 | `completed` | Final event. `text` is the full answer. |
 | `failed` | Final event. `text` is a user-facing error message. |
 
 `run_id` matches the OpenAI trace ID and the `run_id` stored in `agent.turns`.
+
+The status text comes from the `status` argument that every tool requires, so there is no fixed list of statuses: the model describes each step in its own words. Between a question and the first tool call nothing is sent while the model plans; clients should show their own waiting indicator.
+
+### Stream viewer
+
+With `STREAM_VIEWER=true` in `.env`, `/viewer/` serves a small observability page (`src/workhub_agent/api/stream_viewer/`: HTML, CSS and JS, no build step). Paste a JWT (`uv run python -m workhub_agent.auth --user … --company … --permission …`), pick or create a conversation and ask: it shows the live status, every event with its timing, the answer rendered as markdown with its charts, and run metrics (time to first status and first token, totals). Stop aborts the stream, which the server records as a cancelled turn. Chart.js, marked and DOMPurify load from jsDelivr, pinned with SRI hashes. Keep it off in production.
 
 ## The system prompt
 

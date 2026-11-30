@@ -1,5 +1,6 @@
 """Event translation and turn persistence, driven by synthetic SDK stream events (no OpenAI)."""
 
+import json
 from collections.abc import AsyncIterator, Callable
 from types import SimpleNamespace
 from typing import Any
@@ -21,6 +22,8 @@ from openai.types.responses import (
     ResponseFunctionToolCall,
     ResponseFunctionWebSearch,
     ResponseOutputMessage,
+    ResponseReasoningSummaryPartAddedEvent,
+    ResponseReasoningSummaryTextDeltaEvent,
     ResponseTextDeltaEvent,
 )
 
@@ -49,9 +52,30 @@ def delta(text: str) -> StreamEvent:
     )
 
 
-def tool_called(name: str) -> StreamEvent:
+def reasoning_part() -> StreamEvent:
+    return RawResponsesStreamEvent(
+        data=ResponseReasoningSummaryPartAddedEvent.model_construct(
+            type="response.reasoning_summary_part.added"
+        )
+    )
+
+
+def reasoning_delta(text: str) -> StreamEvent:
+    return RawResponsesStreamEvent(
+        data=ResponseReasoningSummaryTextDeltaEvent.model_construct(
+            type="response.reasoning_summary_text.delta", delta=text
+        )
+    )
+
+
+def tool_called(
+    name: str, status: str | None = "Ажиллаж байна", arguments: str = ""
+) -> StreamEvent:
+    """A function call as the model wrote it; `status` goes into its JSON arguments."""
+    if not arguments:
+        arguments = json.dumps({"status": status} if status is not None else {})
     raw = ResponseFunctionToolCall(
-        arguments="{}", call_id=f"call_{name}", name=name, type="function_call"
+        arguments=arguments, call_id=f"call_{name}", name=name, type="function_call"
     )
     return RunItemStreamEvent(name="tool_called", item=ToolCallItem(agent=AGENT, raw_item=raw))
 
@@ -98,53 +122,96 @@ def kinds(events: list[AgentEvent]) -> list[str]:
 # --- EventTranslator ------------------------------------------------------------------------
 
 
-def test_status_is_sent_only_when_it_changes() -> None:
+def test_tool_calls_become_statuses_in_the_models_own_words() -> None:
     t = EventTranslator("run", [])
 
-    assert kinds(t.translate(response_created())) == ["thinking"]
+    events = t.translate(tool_called("run_query", "Хүсэлтүүдийг сараар тоолж байна"))
+
+    assert kinds(events) == ["status"]
+    assert (events[0].text, events[0].tool) == ("Хүсэлтүүдийг сараар тоолж байна", "run_query")
+
+
+def test_a_status_is_not_repeated_until_it_changes() -> None:
+    t = EventTranslator("run", [])
+
+    assert kinds(t.translate(tool_called("run_query", "А"))) == ["status"]
+    assert t.translate(tool_called("run_query", "А")) == []
+    assert kinds(t.translate(tool_called("render_chart", "Б"))) == ["status"]
+    assert kinds(t.translate(tool_called("run_query", "А"))) == ["status"]
+
+
+def test_the_status_is_trimmed() -> None:
+    t = EventTranslator("run", [])
+
+    [event] = t.translate(tool_called("run_query", "  Шалгаж байна \n"))
+
+    assert event.text == "Шалгаж байна"
+
+
+@pytest.mark.parametrize(
+    ("event", "tool"),
+    [
+        pytest.param(tool_called("run_query", None), "run_query", id="no-status"),
+        pytest.param(tool_called("run_query", "   "), "run_query", id="blank-status"),
+        pytest.param(tool_called("run_query", arguments="{not json"), "run_query", id="bad-json"),
+        pytest.param(tool_called("run_query", arguments='["a"]'), "run_query", id="not-object"),
+        pytest.param(
+            tool_called("run_query", arguments='{"status": 3}'), "run_query", id="not-text"
+        ),
+        pytest.param(hosted_tool_called(), "web_search_call", id="hosted-tool"),
+    ],
+)
+def test_tool_calls_without_a_status_are_recorded_silently(event: StreamEvent, tool: str) -> None:
+    t = EventTranslator("run", [])
+
+    assert t.translate(event) == []
+    assert t.tools_used == [tool]
+
+
+def test_model_responses_starting_send_nothing() -> None:
+    t = EventTranslator("run", [])
+
     assert t.translate(response_created()) == []
-    assert kinds(t.translate(tool_called("run_query"))) == ["database_search"]
-    assert t.translate(tool_called("run_query")) == []
-    assert kinds(t.translate(response_created())) == ["thinking"]
 
 
-def test_text_deltas_become_tokens_after_one_drafting_status() -> None:
+def test_text_deltas_become_tokens() -> None:
     t = EventTranslator("run", [])
 
     events = [e for d in ("Сайн ", "байна") for e in t.translate(delta(d))]
 
-    assert kinds(events) == ["drafting_response", "token", "token"]
-    assert [e.text for e in events[1:]] == ["Сайн ", "байна"]
+    assert kinds(events) == ["token", "token"]
+    assert [e.text for e in events] == ["Сайн ", "байна"]
+
+
+def test_reasoning_summaries_stream_with_paragraphs_kept_apart() -> None:
+    t = EventTranslator("run", [])
+
+    events = [
+        e
+        for sdk_event in (
+            reasoning_part(),
+            reasoning_delta("Plan"),
+            reasoning_part(),
+            reasoning_delta("Query"),
+        )
+        for e in t.translate(sdk_event)
+    ]
+
+    assert kinds(events) == ["reasoning"] * 3
+    assert "".join(e.text for e in events) == "Plan\n\nQuery"
 
 
 def test_events_are_numbered_in_order_with_the_run_id() -> None:
     t = EventTranslator("trace_1", [])
 
-    events = [*t.translate(response_created()), *t.translate(delta("a")), t.event("completed")]
+    events = [
+        *t.translate(tool_called("run_query")),
+        *t.translate(delta("a")),
+        t.event("completed"),
+    ]
 
-    assert [e.seq for e in events] == [1, 2, 3, 4]
+    assert [e.seq for e in events] == [1, 2, 3]
     assert {e.run_id for e in events} == {"trace_1"}
-
-
-@pytest.mark.parametrize(
-    ("event", "tool", "status"),
-    [
-        pytest.param(tool_called("run_query"), "run_query", "database_search", id="run_query"),
-        pytest.param(
-            tool_called("describe_table"), "describe_table", "schema_lookup", id="describe"
-        ),
-        pytest.param(tool_called("render_chart"), "render_chart", "preparing_chart", id="chart"),
-        pytest.param(tool_called("other_tool"), "other_tool", "working", id="unknown-tool"),
-        pytest.param(hosted_tool_called(), "web_search_call", "working", id="hosted-tool"),
-    ],
-)
-def test_tool_calls_are_recorded_and_mapped_to_a_status(
-    event: StreamEvent, tool: str, status: str
-) -> None:
-    t = EventTranslator("run", [])
-
-    assert kinds(t.translate(event)) == [status]
-    assert t.tools_used == [tool]
 
 
 def test_repeated_tool_calls_are_all_recorded() -> None:
@@ -251,7 +318,13 @@ async def test_completed_run_streams_events_and_saves_the_turn(
     deps, store = make_deps(1), FakeStore()
     run_with(
         FakeRun(
-            [response_created(), tool_called("render_chart"), tool_output(), delta("Хариу")],
+            [
+                response_created(),
+                tool_called("render_chart", "График бэлдэж байна"),
+                tool_output(),
+                response_created(),
+                delta("Хариу"),
+            ],
             deps=deps,
             final_output="Хариу",
             charts_after={2: chart("Chart_1")},
@@ -260,14 +333,8 @@ async def test_completed_run_streams_events_and_saves_the_turn(
 
     events = await _collect(store, deps)
 
-    assert kinds(events) == [
-        "thinking",
-        "preparing_chart",
-        "chart",
-        "drafting_response",
-        "token",
-        "completed",
-    ]
+    assert kinds(events) == ["status", "chart", "token", "completed"]
+    assert events[0].text == "График бэлдэж байна"
     assert events[-1].text == "Хариу"
     [(_, record)] = store.saved
     assert record.outcome == "completed" and record.answer == "Хариу" and record.error is None
@@ -309,7 +376,7 @@ async def test_failed_run_sends_a_user_message_and_records_the_error(
 
     events = await _collect(store, deps)
 
-    assert kinds(events) == ["thinking", "database_search", "failed"]
+    assert kinds(events) == ["status", "failed"]
     assert events[-1].text == USER_ERR
     [(_, record)] = store.saved
     assert record.outcome == "failed" and record.answer is None
@@ -329,7 +396,7 @@ async def test_consumer_stopping_early_saves_a_cancelled_turn(
     first = await anext(stream)
     await stream.aclose()  # what happens when the SSE client disconnects
 
-    assert first.kind == "thinking"
+    assert (first.kind, first.text) == ("token", "a")
     [(_, record)] = store.saved
     assert record.outcome == "cancelled" and record.answer is None
     assert run.cancelled

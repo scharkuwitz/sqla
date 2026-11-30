@@ -10,7 +10,7 @@ from workhub_agent.models import ChartType, SavedResult
 
 
 @function_tool
-async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str, purpose: str) -> str:
+async def run_query(ctx: RunContextWrapper[AgentDeps], status: str, sql: str, purpose: str) -> str:
     """This tool runs ONE read-only PostgreSQL query and returns
     the resulting rows as JSON. SELECT or WITH ... SELECT queries
     are fine along with other read-only operations such as union,
@@ -22,6 +22,9 @@ async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str, purpose: str) -
     results are capped.
 
     Args:
+        status: Shown to the user live while this runs. One short Mongolian sentence on what
+            you are finding out and why, in business terms, e.g. "2026 оны төлбөрийн хүсэлтүүдийг
+            сар бүрээр нэгтгэж байна".
         sql: A single PostgreSQL SELECT statement.
         purpose: One short phrase saying what this result shows, e.g. "Төлбөрийн хүсэлт, сараар, 2026 он"
     """
@@ -48,12 +51,15 @@ async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str, purpose: str) -
 
 
 @function_tool
-async def describe_table(ctx: RunContextWrapper[AgentDeps], table_name: str) -> str:
+async def describe_table(ctx: RunContextWrapper[AgentDeps], status: str, table_name: str) -> str:
     """Look up the live columns of a table that is NOT documented in your instructions.
 
     Never call this for a documented table: its schema is already in your instructions.
 
     Args:
+        status: Shown to the user live while this runs. One short Mongolian sentence on what
+            you are checking, without the table name, e.g. "Нийлүүлэгчийн мэдээллийн бүтцийг
+            шалгаж байна".
         table_name: Table name in the public schema.
     """
     deps = ctx.context
@@ -77,6 +83,7 @@ def _available(deps: AgentDeps) -> str:
 @function_tool
 async def render_chart(
     ctx: RunContextWrapper[AgentDeps],
+    status: str,
     result_id: str,
     chart_type: ChartType,
     x: str,
@@ -92,6 +99,8 @@ async def render_chart(
     that shape, run a new query for it first.
 
     Args:
+        status: Shown to the user live while this runs. One short Mongolian sentence on what
+            the chart will show, e.g. "Сар бүрийн хүсэлтийн тоог шугаман графикаар харуулж байна".
         result_id: The result_id of the 'run_query' result to plot, e.g. "r2".
         chart_type: line for trends over time, bar for comparing categories, pie for shares of one whole
         x: Column for the x axis (or the pie slice labels)

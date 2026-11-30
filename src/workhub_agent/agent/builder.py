@@ -29,10 +29,13 @@ def build_agent(
         filters = deps.db_config.filters_for(deps.user)
         return fill(fixed, run_values(settings, deps.user, filters))
 
+    summary = None if settings.reasoning_summary == "none" else settings.reasoning_summary
     return Agent[AgentDeps](
         name="Workhub analyst agent",
         instructions=instructions,
         model=settings.agent_model,
-        model_settings=ModelSettings(reasoning=Reasoning(effort=settings.reasoning_effort)),
+        model_settings=ModelSettings(
+            reasoning=Reasoning(effort=settings.reasoning_effort, summary=summary)
+        ),
         tools=ALL_TOOLS,
     )

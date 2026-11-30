@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="mn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workhub agent · stream viewer</title>
+  <link rel="stylesheet" href="viewer.css">
+  <!-- Pinned with SRI. If the CDN is unreachable the page still works: answers show as plain
+       text and charts as their JSON spec. -->
+  <script defer crossorigin="anonymous"
+    src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"
+    integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0"></script>
+  <script defer crossorigin="anonymous"
+    src="https://cdn.jsdelivr.net/npm/marked@18.3.0/lib/marked.umd.js"
+    integrity="sha384-hH4NOxDIQY57RnVrD2fqqLH/RL4DK2iPPnw/nHh2KuepyxA6z62hUUPNnuXf6AMX"></script>
+  <script defer crossorigin="anonymous"
+    src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js"
+    integrity="sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc"></script>
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Workhub agent <span>stream viewer</span></h1>
+    <label class="token">
+      <span>JWT</span>
+      <input id="token" type="password" autocomplete="off" spellcheck="false"
+        placeholder="uv run python -m workhub_agent.auth --user … --company … --permission …">
+    </label>
+    <span id="claims" class="muted"></span>
+  </header>
+
+  <main>
+    <section class="ask">
+      <div class="row">
+        <label for="conversation">Conversation</label>
+        <select id="conversation"></select>
+        <button id="new-conversation" type="button">New</button>
+        <button id="reload-conversations" type="button">Reload</button>
+      </div>
+      <form id="ask-form">
+        <textarea id="question" rows="3" required maxlength="4000"
+          placeholder="Асуултаа бичнэ үү… (Ctrl+Enter)"></textarea>
+        <div class="row">
+          <button id="ask" type="submit" class="primary">Ask</button>
+          <button id="stop" type="button" disabled>Stop</button>
+          <span class="muted">Stop closes the stream; the server records the turn as cancelled.</span>
+        </div>
+      </form>
+    </section>
+
+    <section id="status" class="status" data-state="idle" aria-live="polite">
+      <span class="dot"></span>
+      <span id="status-text">Idle</span>
+      <span id="status-tool" class="tag" hidden></span>
+      <span id="status-clock" class="clock"></span>
+    </section>
+
+    <dl id="metrics" class="metrics"></dl>
+
+    <div class="panes">
+      <section class="pane">
+        <h2>Answer</h2>
+        <div id="answer" class="answer"><p class="muted">The streamed answer appears here.</p></div>
+        <div id="loose" hidden>
+          <h3>Charts without a marker in the answer</h3>
+          <div id="loose-charts"></div>
+        </div>
+      </section>
+      <section class="pane">
+        <h2>Events <button id="clear-log" type="button" class="small">Clear</button></h2>
+        <ol id="log" class="log"></ol>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
