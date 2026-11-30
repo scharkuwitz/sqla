@@ -31,11 +31,20 @@ class Settings(BaseSettings):
     max_charts_per_answer: int = 3
     max_chart_points: int = 60  # bars, points or slices along the x axis
 
+    # Conversation history fed back to the model
+    history_turns: int = 5  # most recent completed turns
+    history_answer_max_chars: int = 4000  # each past answer is cut to this length
+
     # Database
     db_pool_min_size: int = 1
     db_pool_max_size: int = 10
-    statement_timeout_ms: int = 15_000
+    db_command_timeout_s: float = 30  # asyncpg default timeout per command
+    statement_timeout_ms: int = 15_000  # Postgres timeout for model-written queries
     max_results_rows: int = 100
+
+    # API listing limits
+    conversation_list_limit: int = 50
+    turn_list_limit: int = 100
 
     @field_validator("jwt_secret")
     @classmethod

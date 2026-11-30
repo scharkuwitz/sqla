@@ -105,7 +105,7 @@ class ConversationStore:
         )
         return Conversation.model_validate(dict(row))
 
-    async def list_for(self, user_id: int, limit: int = 50) -> list[Conversation]:
+    async def list_for(self, user_id: int, *, limit: int) -> list[Conversation]:
         rows = await self.pool.fetch(
             "SELECT id, title, created_at, updated_at FROM agent.conversations "
             "WHERE user_id = $1 AND deleted_at is NULL ORDER BY updated_at DESC LIMIT $2",
@@ -122,7 +122,7 @@ class ConversationStore:
             user_id,
         )
 
-    async def turns(self, conversation_id: UUID, limit: int = 100) -> list[Turn]:
+    async def turns(self, conversation_id: UUID, *, limit: int) -> list[Turn]:
         rows = await self.pool.fetch(
             "SELECT run_id, question, answer, outcome, created_at, charts FROM agent.turns "
             "WHERE conversation_id = $1 ORDER BY id LIMIT $2",

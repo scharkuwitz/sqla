@@ -28,12 +28,14 @@ async def create_conversation(
 
 @router.get("")
 async def list_conversations(user: UserDep, runtime: RuntimeDep) -> list[Conversation]:
-    return await runtime.store.list_for(user.user_id)
+    return await runtime.store.list_for(
+        user.user_id, limit=runtime.settings.conversation_list_limit
+    )
 
 
 @router.get("/{conversation_id}/turns")
 async def list_turns(runtime: RuntimeDep, conversation_id: OwnedConversationId) -> list[Turn]:
-    return await runtime.store.turns(conversation_id)
+    return await runtime.store.turns(conversation_id, limit=runtime.settings.turn_list_limit)
 
 
 @router.post("/{conversation_id}/ask", response_class=EventSourceResponse)

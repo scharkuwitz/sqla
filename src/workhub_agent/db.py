@@ -24,10 +24,10 @@ async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool]:
 
     pool = await asyncpg.create_pool(
         dsn=settings.database_url.get_secret_value(),
-        min_size=1,
+        min_size=settings.db_pool_min_size,
         max_size=settings.db_pool_max_size,
         server_settings={"application_name": "workhub-agent"},
-        command_timeout=30,
+        command_timeout=settings.db_command_timeout_s,
         init=_init_connection,
     )
     try:
