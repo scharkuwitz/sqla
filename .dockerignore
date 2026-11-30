@@ -8,4 +8,4 @@ load_test_results.json
 .pytest_cache
 .git
 tests
-scripts
+src/scripts

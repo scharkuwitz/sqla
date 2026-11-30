@@ -21,10 +21,8 @@ app.include_router(conversations_router)
 
 @app.get("/health")
 async def health(runtime: RuntimeDep) -> dict[str, str]:
-    async with runtime.pool.acquire() as conn:
-        await conn.fetchval("SELECT 1")
-
-    await runtime.store.pool.fetchval("SELECT 1")
+    # The agent tools and the conversation store share this one pool.
+    await runtime.pool.fetchval("SELECT 1")
     return {"status": "ok"}
 
 

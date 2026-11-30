@@ -1,21 +1,32 @@
 # compose.yaml
+x-app: &app
+  build: .
+  image: workhub_agent:latest
+  # All settings, including secrets and the optional WEB_CONCURRENCY (Dockerfile default: 4),
+  # come from .env.
+  env_file: .env
+  # Host networking: the app listens on the host's port 8080 directly (Dockerfile CMD), so no
+  # `ports:` mapping is needed (Docker ignores one in this mode).
+  network_mode: host
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
 services:
+  # One-shot: applies pending agent-schema migrations, then exits. The app waits for it.
+  migrate:
+    <<: *app
+    command: ["python", "-m", "workhub_agent.migrate"]
+    healthcheck:
+      disable: true
+    restart: "no"
+
   agent:
-    build: .
-    image: workhub_agent:latest
-    env_file: .env
-    environment:
-      WEB_CONCURRENCY: "4"
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      JWT_SECRET: ${JWT_SECRET}
-    ports:
-     - "8080:8080"
-    network_mode: host
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     stop_grace_period: 60s
     restart: unless-stopped

@@ -1,0 +1,135 @@
+# workhub-agent
+
+A streaming text-to-SQL analyst for the Workhub request-approval database (purchase requests, purchase orders, payment requests and so on). A user asks a question in Mongolian. The agent writes read-only PostgreSQL, runs it under the user's permission scope, renders charts from the results when they help, and streams a markdown answer back over Server-Sent Events. Conversations and per-run telemetry are stored in the same database, in the `agent` schema.
+
+Built with FastAPI, the [OpenAI Agents SDK](https://github.com/openai/openai-agents-python), asyncpg and sqlglot.
+
+## Requirements
+
+- Python 3.13 and [uv](https://docs.astral.sh/uv/)
+- PostgreSQL 13 or newer, containing the Workhub tables listed in `config/database.yaml`
+- An OpenAI API key
+
+## Configuration
+
+Settings are read from environment variables, or from a `.env` file in the working directory. Copy `.env.example` to `.env`. It lists every setting with its default.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `OPENAI_API_KEY` | yes | Key for the model calls |
+| `DATABASE_URL` | yes | `postgresql://user:password@host:port/database` |
+| `JWT_SECRET` | yes | HS256 signing secret, at least 32 characters |
+| `JWT_REQUIRE_EXP` | | Reject tokens without an `exp` claim (default `True`) |
+| `AGENT_MODEL`, `REASONING_EFFORT`, `MAX_TURNS` | | Model, reasoning effort and turn limit per answer |
+| `MAX_CHARTS_PER_ANSWER`, `MAX_CHART_POINTS` | | Chart limits |
+| `HISTORY_TURNS`, `HISTORY_ANSWER_MAX_CHARS` | | How much earlier conversation is sent back to the model |
+| `DB_POOL_MIN_SIZE`, `DB_POOL_MAX_SIZE`, `DB_COMMAND_TIMEOUT_S` | | Connection pool |
+| `STATEMENT_TIMEOUT_MS`, `MAX_RESULTS_ROWS` | | Limits on each model-written query |
+| `CONVERSATION_LIST_LIMIT`, `TURN_LIST_LIMIT` | | Page sizes of the listing endpoints |
+| `SCHEMA_CONFIG_PATH` | | Path to the schema documentation (default `config/database.yaml`) |
+
+## Running locally
+
+```sh
+uv sync
+cp .env.example .env                       # then fill in the secrets
+uv run python -m workhub_agent.migrate     # create/upgrade the agent schema
+uv run uvicorn workhub_agent.api:app --reload --port 8000
+```
+
+The app refuses to start while migrations are pending. Run `python -m workhub_agent.migrate --check` to list them without applying anything.
+
+To mint a short-lived token for manual requests:
+
+```sh
+uv run python -m workhub_agent.auth --user 1 --company 20 --permission 1
+```
+
+## Running with Docker
+
+```sh
+docker compose up --build
+```
+
+Compose first runs a one-shot `migrate` service from the same image, then starts the app once migrations succeed. The app listens on port 8080 with `WEB_CONCURRENCY` uvicorn workers (default 4). Both services use host networking, which requires Linux or Docker Desktop with host networking enabled.
+
+## API
+
+Every endpoint except `/health` expects `Authorization: Bearer <JWT>`, signed with HS256. Its claims are `user_id`, `company_id`, `permission` and `exp`.
+
+| Permission | Scope |
+|---|---|
+| `1` | Employee: own records |
+| `2` | Company head: records of their company |
+| `3` | Master: the whole database |
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/conversations` | Create a conversation. Body: `{"title": "..."}` (optional) |
+| `GET` | `/conversations` | The caller's conversations, most recently updated first |
+| `GET` | `/conversations/{id}/turns` | Questions, answers and charts of a conversation |
+| `POST` | `/conversations/{id}/ask` | Ask a question; streams the answer as SSE. Body: `{"question": "..."}` |
+| `DELETE` | `/conversations/{id}` | Soft-delete a conversation |
+| `GET` | `/health` | Checks the database connection |
+
+Conversations are visible only to the user who created them. Another user's conversation returns 404.
+
+### Streamed events
+
+`/ask` responds with `text/event-stream`. Each event's name is its `kind`, and its data is a JSON object:
+
+```json
+{"run_id": "trace_…", "seq": 7, "kind": "token", "text": "…", "chart": null}
+```
+
+| Kind | Meaning |
+|---|---|
+| `thinking`, `database_search`, `schema_lookup`, `preparing_chart`, `working`, `drafting_response` | Status changes, sent once each time the status changes |
+| `token` | A chunk of the markdown answer in `text` |
+| `chart` | A finished chart in `chart` (Chart.js-style `labels` and `datasets`). The answer text places it with a `[[chart:<id>]]` line. |
+| `completed` | Final event. `text` is the full answer. |
+| `failed` | Final event. `text` is a user-facing error message. |
+
+`run_id` matches the OpenAI trace ID and the `run_id` stored in `agent.turns`.
+
+## Documenting tables
+
+The agent only knows the tables described in `config/database.yaml`:
+
+- `global_notes`: domain context included in the prompt.
+- `tables.<name>`: a `description` plus `columns` notes for the columns whose meaning isn't obvious (joins, enums, free-text quality). Column names and types are read from the live database at startup.
+- `row_filters.<level>.<table>`: a predicate added to every query on that table for permission level 1 or 2. `{user_id}` and `{company_id}` are substituted from the token.
+
+The app fails at startup if a documented table doesn't exist in the database. To expose a new table, add it under `tables`. If its rows belong to users or companies, also add a `row_filters` entry for each level. The schema text is built once per process, so restart the app after editing. `uv run python src/scripts/preview_schema.py` prints the text the model receives.
+
+## Database migrations
+
+The service's own tables are created by versioned SQL files in `src/workhub_agent/migrations/` (`NNNN_name.sql`), and applied versions are recorded in `agent.schema_migrations`. To change the schema, add the next numbered file. Don't edit a migration that has already been applied. `python -m workhub_agent.migrate` takes an advisory lock, so running it concurrently is safe.
+
+## Development
+
+```sh
+uv run pytest                                     # unit tests (no database or OpenAI needed)
+uv run ruff check && uv run ruff format --check   # lint and formatting
+uv run pyright                                    # type check
+```
+
+The migration integration tests run when `TEST_DATABASE_URL` is set. They drop the `agent` schema, so they only run against a database whose name contains `test`:
+
+```sh
+docker run -d --rm --name pg-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=workhub_test -p 55432:5432 postgres:17
+TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:55432/workhub_test uv run pytest
+```
+
+Manual tools that use the real database and OpenAI live in `src/scripts/`:
+
+| Script | Purpose |
+|---|---|
+| `cli.py` | Interactive terminal chat with streamed events |
+| `run.py` | One question, non-streaming, printing the run items |
+| `preview_schema.py` | Print the schema text injected into the prompt |
+| `load_test.py` | Concurrent `/ask` requests against a running server, verified against `agent.turns` |
+
+## License
+
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). Use, modification and distribution are allowed for noncommercial purposes. Commercial use isn't permitted under this license.

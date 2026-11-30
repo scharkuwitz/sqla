@@ -9,46 +9,6 @@ from pydantic import BaseModel, Field
 from workhub_agent.auth import UserClaims
 from workhub_agent.charts import ChartSpec
 
-SCHEMA_SQL = """
-
-CREATE TABLE IF NOT EXISTS agent.conversations (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id         bigint NOT NULL,
-    company_id      bigint NOT NULL,
-    title           text,
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now(),
-    deleted_at      timestamptz
-);
-
-CREATE INDEX IF NOT EXISTS conversations_by_user
-    ON agent.conversations (user_id, updated_at DESC) WHERE deleted_at is NULL;
-
-
-CREATE TABLE IF NOT EXISTS agent.turns (
-    id                  bigserial PRIMARY KEY,
-    conversation_id     uuid NOT NULL REFERENCES agent.conversations(id),
-    run_id              text NOT NULL UNIQUE,
-    user_id             bigint NOT NULL,
-    permission          smallint NOT NULL,
-    question            text NOT NULL,
-    answer              text,
-    outcome             text NOT NULL CHECK (outcome in ('completed', 'failed', 'cancelled')),
-    error               text,
-    tools_used          text[] NOT NULL DEFAULT '{}',
-    model_calls         int NOT NULL,
-    input_tokens        int NOT NULL,
-    output_tokens       int NOT NULL,
-    duration_ms         int NOT NULL,
-    worker_pid          int NOT NULL,
-    created_at          timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE INDEX IF NOT EXISTS turns_by_conversation ON agent.turns (conversation_id, id);
-
-ALTER TABLE agent.turns ADD COLUMN IF NOT EXISTS charts jsonb NOT NULL DEFAULT '[]';
-"""
-
 
 class Conversation(BaseModel):
     id: UUID
@@ -89,12 +49,6 @@ class TurnRecord(BaseModel):
 class ConversationStore:
     pool: asyncpg.Pool
 
-    async def ensure_schema(self) -> None:
-        async with self.pool.acquire() as conn:
-            async with conn.transaction():
-                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('workhub_agent.schema'))")
-                await conn.execute(SCHEMA_SQL)
-
     async def create(self, user: UserClaims, title: str | None = None) -> Conversation:
         row = await self.pool.fetchrow(
             "INSERT INTO agent.conversations(user_id, company_id, title) VALUES ($1, $2, $3) "
@@ -105,7 +59,7 @@ class ConversationStore:
         )
         return Conversation.model_validate(dict(row))
 
-    async def list_for(self, user_id: int, limit: int = 50) -> list[Conversation]:
+    async def list_for(self, user_id: int, *, limit: int) -> list[Conversation]:
         rows = await self.pool.fetch(
             "SELECT id, title, created_at, updated_at FROM agent.conversations "
             "WHERE user_id = $1 AND deleted_at is NULL ORDER BY updated_at DESC LIMIT $2",
@@ -122,7 +76,7 @@ class ConversationStore:
             user_id,
         )
 
-    async def turns(self, conversation_id: UUID, limit: int = 100) -> list[Turn]:
+    async def turns(self, conversation_id: UUID, *, limit: int) -> list[Turn]:
         rows = await self.pool.fetch(
             "SELECT run_id, question, answer, outcome, created_at, charts FROM agent.turns "
             "WHERE conversation_id = $1 ORDER BY id LIMIT $2",

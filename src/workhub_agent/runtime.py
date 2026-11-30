@@ -16,6 +16,7 @@ from workhub_agent.auth import UserClaims
 from workhub_agent.config import DatabaseConfig, load_database_config
 from workhub_agent.db import open_pool
 from workhub_agent.deps import AgentDeps
+from workhub_agent.migrate import check_schema
 from workhub_agent.schema import load_schema_text
 from workhub_agent.settings import Settings
 from workhub_agent.store import ConversationStore
@@ -60,8 +61,8 @@ async def open_runtime(settings: Settings) -> AsyncGenerator[Runtime]:
         logger.info("✔️ Database pool has been prepared.")
         store = ConversationStore(pool)
 
-        await store.ensure_schema()
-        logger.info("✔️ Conversation database schema is set up successfully.")
+        await check_schema(pool)
+        logger.info("✔️ Conversation database schema is up to date.")
 
         schema_text = await load_schema_text(pool, db_config)  # once per process
         agent = build_agent(settings, db_config, schema_text)

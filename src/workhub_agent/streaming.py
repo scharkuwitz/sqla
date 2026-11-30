@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 CHART_MARKER = re.compile(r"\[\[chart:[^\]]*\]\]")
 
 USER_ERR = "Уучлаарай, AI процессийн явцад алдаа гарлаа. Дараа дахин оролдоно уу."
-MAX_HISTORY_ANSWER_CHARS = 4000
 
 
 def _field(obj: Any, name: str) -> Any:
@@ -54,13 +53,15 @@ class _Emitter:
         return self.event(kind)
 
 
-def _as_input(history: list[tuple[str, str]], question: str) -> list[TResponseInputItem]:
+def _as_input(
+    history: list[tuple[str, str]], question: str, *, max_answer_chars: int
+) -> list[TResponseInputItem]:
     """Past turns as user/assistant messages - Second class citizens."""
     items: list[TResponseInputItem] = []
     for past_question, past_answer in history:
         answer = CHART_MARKER.sub("(a chart was shown here)", past_answer)
         items.append({"role": "user", "content": past_question})
-        items.append({"role": "assistant", "content": answer[:MAX_HISTORY_ANSWER_CHARS]})
+        items.append({"role": "assistant", "content": answer[:max_answer_chars]})
     items.append({"role": "user", "content": question})
     return items
 
@@ -83,12 +84,13 @@ async def stream_agent_events(
     result = None
 
     try:
-        history = await runtime.store.history(conversation_id, 5)
+        settings = deps.settings
+        history = await runtime.store.history(conversation_id, settings.history_turns)
         result = Runner.run_streamed(
             runtime.agent,
-            input=_as_input(history, question),
+            input=_as_input(history, question, max_answer_chars=settings.history_answer_max_chars),
             context=deps,
-            max_turns=deps.settings.max_turns,
+            max_turns=settings.max_turns,
             run_config=RunConfig(
                 workflow_name="Workhub agent",
                 trace_id=run_id,
