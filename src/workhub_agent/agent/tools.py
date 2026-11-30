@@ -125,8 +125,8 @@ async def render_chart(
     deps.charts.append(chart)
     plotted = ", ".join(d.label for d in chart.datasets)
     return (
-        f"{chart.id} created: {chart.type} chart of {plotted} by {x}, {len(chart.labels)} points."
-        f"from {result_id} ('{saved.purpose}'). If that is not the data you meant, make the right"
+        f"{chart.id} created: {chart.type} chart of {plotted} by {x}, {len(chart.labels)} points, "
+        f"from {result_id} ('{saved.purpose}'). If that is not the data you meant, make the right "
         f"chart instead. Put [[chart:{chart.id}]] on its own line where the chart belongs."
     )
 
