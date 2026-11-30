@@ -126,8 +126,10 @@ async def stream_agent_events(
         outcome = "completed"
         yield emitter.event("completed", str(result.final_output))
 
-    except Exception as error:
-        outcome, error = "failed", f"{type(error).__name__}: {error}"
+    except Exception as exc:
+        # Must not be named `error`: Python unbinds the `except ... as` name when the
+        # block ends, which made the `finally` below raise UnboundLocalError.
+        outcome, error = "failed", f"{type(exc).__name__}: {exc}"
         logger.exception("Agent run %s failed.", run_id)
         yield emitter.event("failed", USER_ERR)
 
