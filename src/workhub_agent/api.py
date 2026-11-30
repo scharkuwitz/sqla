@@ -5,17 +5,19 @@ from fastapi import FastAPI
 
 from workhub_agent.conversations import router as conversations_router
 from workhub_agent.dependencies import RuntimeDep
-from workhub_agent.runtime import open_runtime, Runtime
+from workhub_agent.runtime import Runtime, open_runtime
 from workhub_agent.settings import get_settings
 
+
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[dict[str, Runtime], None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[dict[str, Runtime]]:
     async with open_runtime(get_settings()) as runtime:
         yield {"runtime": runtime}
 
 
 app = FastAPI(title="Workhub Consultant Chatbot", lifespan=lifespan)
 app.include_router(conversations_router)
+
 
 @app.get("/health")
 async def health(runtime: RuntimeDep) -> dict[str, str]:
@@ -26,14 +28,17 @@ async def health(runtime: RuntimeDep) -> dict[str, str]:
     return {"status": "ok"}
 
 
-
-# To be deleted later; ignore what follows. 
+# To be deleted later; ignore what follows.
 # This endpoint is for pure testing purposes.
-from pydantic import BaseModel
-from workhub_agent.auth import UserClaims, create_token
+# Imports kept here so the whole block can be removed in one cut.
+from pydantic import BaseModel  # noqa: E402
+
+from workhub_agent.auth import UserClaims, create_token  # noqa: E402
+
 
 class Token(BaseModel):
     token: str
+
 
 @app.post("/token")
 async def tokenize(user: UserClaims, runtime: RuntimeDep) -> Token:

@@ -1,6 +1,6 @@
 import argparse
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Literal
 
 import jwt
 from pydantic import BaseModel, ValidationError
@@ -12,6 +12,7 @@ ACCESS_LEVELS = {
     2: "company head - records of their own company",
     3: "master - the entire database",
 }
+
 
 class UserClaims(BaseModel):
     user_id: int
@@ -26,6 +27,7 @@ class UserClaims(BaseModel):
 class InvalidToken(Exception):
     pass
 
+
 def decode_token(token: str, secret: str, *, require_exp: bool) -> UserClaims:
     try:
         payload = jwt.decode(
@@ -38,9 +40,11 @@ def decode_token(token: str, secret: str, *, require_exp: bool) -> UserClaims:
     except (jwt.InvalidTokenError, ValidationError) as error:
         raise InvalidToken(str(error)) from error
 
+
 def create_token(claims: UserClaims, secret: str, ttl: timedelta = timedelta(days=14)) -> str:
     payload = claims.model_dump(mode="json") | {"exp": datetime.now(UTC) + ttl}
     return jwt.encode(payload, secret, algorithm=ALGORITHM)
+
 
 if __name__ == "__main__":
     from workhub_agent.settings import get_settings
@@ -53,6 +57,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     claims = UserClaims(user_id=args.user, company_id=args.company, permission=args.permission)
 
-    token = create_token(claims, get_settings().jwt_secret.get_secret_value(), ttl=timedelta(hours=2))
+    token = create_token(
+        claims, get_settings().jwt_secret.get_secret_value(), ttl=timedelta(hours=2)
+    )
     print(f"Signed: {token}")
-    print(f"Decoded: {decode_token(token, secret=get_settings().jwt_secret.get_secret_value(), require_exp=True)}")
+    print(
+        f"Decoded: {decode_token(token, secret=get_settings().jwt_secret.get_secret_value(), require_exp=True)}"
+    )

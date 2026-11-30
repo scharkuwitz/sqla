@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 from uuid import UUID
+
 from workhub_agent.auth import UserClaims
 from workhub_agent.events import AgentEvent
 from workhub_agent.runtime import open_runtime
@@ -18,11 +19,14 @@ STATUS_LABELS: dict[str, str] = {
     "preparing_chart": "📊 График бэлтгэж байна…",
 }
 
+
 def render(event: AgentEvent) -> None:
     if event.kind == "chart" and event.chart:
         c = event.chart
-        print(f"\n{DIM}📈 {c.id}: {c.type} '{c.title}' - {len(c.labels)} points, "
-              f"series {[d.label for d in c.datasets]} ({c.source}){RESET}")
+        print(
+            f"\n{DIM}📈 {c.id}: {c.type} '{c.title}' - {len(c.labels)} points, "
+            f"series {[d.label for d in c.datasets]} ({c.source}){RESET}"
+        )
     elif event.kind == "token":
         print(event.text, end="", flush=True)
     elif event.kind in STATUS_LABELS:
@@ -32,6 +36,7 @@ def render(event: AgentEvent) -> None:
     elif event.kind == "failed":
         print(f"\n\n❌ {event.text} · run {event.run_id}")
 
+
 async def main(user: UserClaims, conversation_id: UUID | None = None) -> None:
     async with open_runtime(get_settings()) as runtime:
         while question := input(">Та: "):
@@ -39,16 +44,20 @@ async def main(user: UserClaims, conversation_id: UUID | None = None) -> None:
                 break
             if conversation_id is None:
                 conversation_id = (await runtime.store.create(user)).id
-                print(f"{DIM}шинэ харилцан яриа үүсгэлээ {conversation_id} - дараагийн удаа --conversation дээр энэ ID-г явуул.")
+                print(
+                    f"{DIM}шинэ харилцан яриа үүсгэлээ {conversation_id} - дараагийн удаа --conversation дээр энэ ID-г явуул."
+                )
             elif not await runtime.store.is_owner(conversation_id, user.user_id):
                 raise SystemExit("Харилцан ярианы ID хүчингүй байна.")
-            async for event in stream_agent_events(runtime, question, runtime.deps_for(user), conversation_id):
+            async for event in stream_agent_events(
+                runtime, question, runtime.deps_for(user), conversation_id
+            ):
                 render(event)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ask Workhub agent a question.")
-    
+
     parser.add_argument("--user", type=int, default=18625)
     parser.add_argument("--company", type=int, default=20)
     parser.add_argument("--permission", type=int, choices=[1, 2, 3], default=3)

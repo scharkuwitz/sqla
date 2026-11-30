@@ -10,23 +10,31 @@ from workhub_agent.streaming import stream_agent_events
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
+
 class NewConversation(BaseModel):
     title: str | None = Field(default=None, max_length=200)
+
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
 
+
 @router.post("")
-async def create_conversation(user: UserDep, runtime: RuntimeDep, body: NewConversation | None = None) -> Conversation:
+async def create_conversation(
+    user: UserDep, runtime: RuntimeDep, body: NewConversation | None = None
+) -> Conversation:
     return await runtime.store.create(user, body.title if body else None)
+
 
 @router.get("")
 async def list_conversations(user: UserDep, runtime: RuntimeDep) -> list[Conversation]:
     return await runtime.store.list_for(user.user_id)
 
+
 @router.get("/{conversation_id}/turns")
 async def list_turns(runtime: RuntimeDep, conversation_id: OwnedConversationId) -> list[Turn]:
     return await runtime.store.turns(conversation_id)
+
 
 @router.post("/{conversation_id}/ask", response_class=EventSourceResponse)
 async def ask(

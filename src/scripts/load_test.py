@@ -12,7 +12,10 @@ from workhub_agent.settings import get_settings
 
 DEFAULT_QUESTION = "department болон purchase_order tables хэдэн мөртэй вэ? Хоёр тоогоор хариул."
 
-async def one_user(client: httpx.AsyncClient, url: str, headers: dict, question:str, start: asyncio.Event):
+
+async def one_user(
+    client: httpx.AsyncClient, url: str, headers: dict, question: str, start: asyncio.Event
+):
     # tasks assembled here, and go at once.
     await start.wait()
     run_id, final = None, "no_final_event"
@@ -22,7 +25,10 @@ async def one_user(client: httpx.AsyncClient, url: str, headers: dict, question:
         created.raise_for_status()
         conversation_id = created.json()["id"]
         async with client.stream(
-            "POST", f"{url}/conversations/{conversation_id}/ask", json={"question": question}, headers=headers
+            "POST",
+            f"{url}/conversations/{conversation_id}/ask",
+            json={"question": question},
+            headers=headers,
         ) as response:
             if response.status_code != 200:
                 return {"run_id": None, "final": f"http_{response.status_code}"}
@@ -55,24 +61,18 @@ async def verify(run_ids: list[str]) -> bool:
     print(f"Гаралтын ялгаатай мессеж      : {dict(Counter(row['answer'] for row in rows))}")
     return not missing
 
+
 async def main(args: argparse.Namespace) -> None:
     secret = get_settings().jwt_secret.get_secret_value()
     claims = UserClaims(user_id=args.user, company_id=args.company, permission=args.permission)
-    headers = { "Authorization": f"Bearer {create_token(claims, secret)}" }
+    headers = {"Authorization": f"Bearer {create_token(claims, secret)}"}
 
     start = asyncio.Event()
     limits = httpx.Limits(max_connections=args.requests)
     async with httpx.AsyncClient(limits=limits, timeout=httpx.Timeout(10.0, read=300.0)) as client:
         tasks = [
-            asyncio.create_task(
-                one_user(
-                    client, 
-                    args.url, 
-                    headers, 
-                    args.question, 
-                    start
-                )
-            ) for _ in range(args.requests)
+            asyncio.create_task(one_user(client, args.url, headers, args.question, start))
+            for _ in range(args.requests)
         ]
         await asyncio.sleep(0.5)
         t0 = time.perf_counter()
@@ -85,7 +85,7 @@ async def main(args: argparse.Namespace) -> None:
     without_id = len(results) - len(run_ids)
     print(f"run_id байхгүй үр дүн: {without_id}")
     passed = await verify(run_ids) and without_id == 0
-    print(f"ТЕСТ ДАВСАН ✅" if passed else "ТЕСТ ДАВААГҮЙ ❌")
+    print("ТЕСТ ДАВСАН ✅" if passed else "ТЕСТ ДАВААГҮЙ ❌")
 
 
 if __name__ == "__main__":

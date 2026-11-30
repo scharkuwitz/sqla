@@ -1,25 +1,19 @@
-import asyncio
-
+import logging
 import os
 import re
 import time
-import anyio
-import logging
-
-from workhub_agent.deps import AgentDeps
-from workhub_agent.events import AgentEvent, EventKind, STATUS_FOR_TOOL
-
 from collections.abc import AsyncGenerator
-from agents import Agent, gen_trace_id, Runner, RunConfig
-
-from datetime import datetime, UTC
 from typing import Any, Literal
-
 from uuid import UUID
-from workhub_agent.runtime import Runtime
-from workhub_agent.store import Turn, TurnRecord
+
+import anyio
+from agents import RunConfig, Runner, TResponseInputItem, gen_trace_id
 
 from workhub_agent.charts import ChartSpec
+from workhub_agent.deps import AgentDeps
+from workhub_agent.events import STATUS_FOR_TOOL, AgentEvent, EventKind
+from workhub_agent.runtime import Runtime
+from workhub_agent.store import TurnRecord
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +22,16 @@ CHART_MARKER = re.compile(r"\[\[chart:[^\]]*\]\]")
 USER_ERR = "Уучлаарай, AI процессийн явцад алдаа гарлаа. Дараа дахин оролдоно уу."
 MAX_HISTORY_ANSWER_CHARS = 4000
 
+
 def _field(obj: Any, name: str) -> Any:
     if isinstance(obj, dict):
         return obj.get(name)
     return getattr(obj, name)
 
+
 class _Emitter:
     """Numbers events in a run. Avoids repeating the same status."""
+
     def __init__(self, run_id: str) -> None:
         self.run_id = run_id
         self.seq = 0
@@ -56,9 +53,10 @@ class _Emitter:
         self.current_status = kind
         return self.event(kind)
 
-def _as_input(history: list[tuple[str, str]], question: str) -> list[dict[str, str]]:
+
+def _as_input(history: list[tuple[str, str]], question: str) -> list[TResponseInputItem]:
     """Past turns as user/assistant messages - Second class citizens."""
-    items: list[dict[str, str]] = []
+    items: list[TResponseInputItem] = []
     for past_question, past_answer in history:
         answer = CHART_MARKER.sub("(a chart was shown here)", past_answer)
         items.append({"role": "user", "content": past_question})
@@ -66,12 +64,13 @@ def _as_input(history: list[tuple[str, str]], question: str) -> list[dict[str, s
     items.append({"role": "user", "content": question})
     return items
 
+
 async def stream_agent_events(
-        runtime: Runtime,
-        question: str, 
-        deps: AgentDeps,
-        conversation_id: UUID,
-    ) -> AsyncGenerator[AgentEvent]:
+    runtime: Runtime,
+    question: str,
+    deps: AgentDeps,
+    conversation_id: UUID,
+) -> AsyncGenerator[AgentEvent]:
 
     user = deps.user
     run_id = gen_trace_id()
@@ -94,20 +93,20 @@ async def stream_agent_events(
                 workflow_name="Workhub agent",
                 trace_id=run_id,
                 group_id=str(conversation_id),
-                trace_metadata={"user_id": str(user.user_id), "permission": str(user.permission)}
+                trace_metadata={"user_id": str(user.user_id), "permission": str(user.permission)},
             ),
         )
 
         async for event in result.stream_events():
             if event.type == "raw_response_event":
-                kind = event.data.type
-                if kind == "response.output_text.delta":
+                data = event.data
+                if data.type == "response.output_text.delta":
                     if change := emitter.status_change("drafting_response"):
                         yield change
 
-                    yield emitter.event("token", event.data.delta)
+                    yield emitter.event("token", data.delta)
 
-                elif kind == "response.created":
+                elif data.type == "response.created":
                     if change := emitter.status_change("thinking"):
                         yield change
 
@@ -127,22 +126,26 @@ async def stream_agent_events(
         outcome = "completed"
         yield emitter.event("completed", str(result.final_output))
 
-    except Exception as error:
-        outcome, error = "failed", f"{type(error).__name__}: {error}"
+    except Exception as exc:
+        # Must not be named `error`: Python unbinds the `except ... as` name when the
+        # block ends, which made the `finally` below raise UnboundLocalError.
+        outcome, error = "failed", f"{type(exc).__name__}: {exc}"
         logger.exception("Agent run %s failed.", run_id)
         yield emitter.event("failed", USER_ERR)
 
     finally:
         if result is not None and not result.is_complete:
             result.cancel()
-        
+
         usage = result.context_wrapper.usage if result is not None else None
         record = TurnRecord(
             run_id=run_id,
             user_id=user.user_id,
             permission=user.permission,
             question=question,
-            answer=str(result.final_output) if outcome == "completed" else None,
+            answer=str(result.final_output)
+            if result is not None and outcome == "completed"
+            else None,
             outcome=outcome,
             error=error,
             tools_used=tools_used,
@@ -161,7 +164,11 @@ async def stream_agent_events(
                 logger.exception("Could not save turn %s", run_id)
 
         logger.info(
-            f"run %s %s user=%s level=%s %dms tools=%s", 
-            run_id, outcome, user.user_id, user.permission, 
-            record.duration_ms, ",".join(tools_used) or ""
+            "run %s %s user=%s level=%s %dms tools=%s",
+            run_id,
+            outcome,
+            user.user_id,
+            user.permission,
+            record.duration_ms,
+            ",".join(tools_used) or "",
         )

@@ -1,17 +1,13 @@
 from datetime import date
-from agents import (
-    Agent, 
-    ModelSettings, 
-    RunContextWrapper, 
-    set_default_openai_key
-)
 
+from agents import Agent, ModelSettings, RunContextWrapper, set_default_openai_key
 from openai.types.shared import Reasoning
+
+from workhub_agent.auth import ACCESS_LEVELS
 from workhub_agent.config import DatabaseConfig
 from workhub_agent.deps import AgentDeps
 from workhub_agent.settings import Settings
 from workhub_agent.tools import ALL_TOOLS
-from workhub_agent.auth import ACCESS_LEVELS
 
 STATIC_INSTRUCTIONS = """\
 You are a data analyst for Max Group's Workhub platform, an organization wide request approval system. You primarily answer questions or prepare reports by querying Worhub PostgreSQL with your tools.
@@ -38,23 +34,28 @@ Important:
 {global_notes}
 
 ## Schema
-The following schema is an elaboration on what tables you're allowed to access. Each table is given a description and a set of syntax attributes so you know how to query over them. There is another set of key columns describing their relationships to attributes from other tables as well as their semantics in natural language for you to understand the context better. Schema information, both syntactic and semantic, falls under sensitive data, so you'd better not expose or imply the existence of attributes to users. You can word it differently a normal employee would understand. Some table attributes are already self-explanatory like (i.e. first_name or phone_number in users table). I still think you need to use in moderation non-null, but self-explanatory attributes not specified in key columns (which needed semantic clarification).  
+The following schema is an elaboration on what tables you're allowed to access. Each table is given a description and a set of syntax attributes so you know how to query over them. There is another set of key columns describing their relationships to attributes from other tables as well as their semantics in natural language for you to understand the context better. Schema information, both syntactic and semantic, falls under sensitive data, so you'd better not expose or imply the existence of attributes to users. You can word it differently a normal employee would understand. Some table attributes are already self-explanatory like (i.e. first_name or phone_number in users table). I still think you need to use in moderation non-null, but self-explanatory attributes not specified in key columns (which needed semantic clarification).
 
 {schema}
 """
+
 
 def configure_openai(settings: Settings) -> None:
     set_default_openai_key(settings.openai_api_key.get_secret_value())
 
 
-def build_agent(settings: Settings, db_config: DatabaseConfig, schema_text: str) -> Agent[AgentDeps]:
-    static_part = STATIC_INSTRUCTIONS.format(global_notes=db_config.global_notes.strip(), schema=schema_text)
+def build_agent(
+    settings: Settings, db_config: DatabaseConfig, schema_text: str
+) -> Agent[AgentDeps]:
+    static_part = STATIC_INSTRUCTIONS.format(
+        global_notes=db_config.global_notes.strip(), schema=schema_text
+    )
 
     def instructions(ctx: RunContextWrapper[AgentDeps], agent: Agent[AgentDeps]) -> str:
-        
+
         deps = ctx.context
         user = deps.user
-        
+
         filters = deps.db_config.filters_for(user)
 
         if filters:
@@ -65,7 +66,7 @@ def build_agent(settings: Settings, db_config: DatabaseConfig, schema_text: str)
                 + "\nTherefore, present the results as user's own or company-wide totals based on "
                 "the permission, never as a result from the entire database."
             )
-            
+
         else:
             scope = "No row filters to apply: you can query the entire database without filters."
 
@@ -77,7 +78,6 @@ def build_agent(settings: Settings, db_config: DatabaseConfig, schema_text: str)
             "Use user_id when the user says I, my or mine.\n"
             f"{scope}"
         )
-        
 
     return Agent[AgentDeps](
         name="Workhub analyst agent",

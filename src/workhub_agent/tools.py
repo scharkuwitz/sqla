@@ -1,24 +1,23 @@
 import asyncpg
+from agents import RunContextWrapper, Tool, function_tool
 
-from typing import Literal
-from agents import RunContextWrapper, function_tool
-
-from workhub_agent.charts import ChartRejected, SavedResult, build_chart, ChartType
-from workhub_agent.db import get_table_metadata, fetch
+from workhub_agent.charts import ChartRejected, ChartType, SavedResult, build_chart
+from workhub_agent.db import fetch, get_table_metadata
 from workhub_agent.deps import AgentDeps
 from workhub_agent.schema import render_table
-from workhub_agent.sql_guard import QueryRejected, check_query, apply_row_filters
+from workhub_agent.sql_guard import QueryRejected, apply_row_filters, check_query
+
 
 @function_tool
 async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str, purpose: str) -> str:
     """This tool runs ONE read-only PostgreSQL query and returns
-    the resulting rows as JSON. SELECT or WITH ... SELECT queries 
-    are fine along with other read-only operations such as union, 
+    the resulting rows as JSON. SELECT or WITH ... SELECT queries
+    are fine along with other read-only operations such as union,
     join, aggregation.
 
     Each result is marked with a result_id (r1, r2, ...) that can
     be used by render_chart in the final response for diagrams and
-    charts. Consider aggregates over analyzing raw rows because 
+    charts. Consider aggregates over analyzing raw rows because
     results are capped.
 
     Args:
@@ -35,10 +34,11 @@ async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str, purpose: str) -
             sql = apply_row_filters(sql, filters)
     except QueryRejected as error:
         return f"Query rejected: {error} Fix the SQL and try again."
-    
+
     try:
         result = await fetch(
-            deps.pool, sql,
+            deps.pool,
+            sql,
             max_rows=deps.settings.max_results_rows,
             timeout_ms=deps.settings.statement_timeout_ms,
         )
@@ -49,6 +49,7 @@ async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str, purpose: str) -
     result_id = f"r{len(deps.results) + 1}"
     deps.results[result_id] = SavedResult(purpose=purpose, result=result)
     return result.to_json(result_id=result_id)
+
 
 @function_tool
 async def describe_table(ctx: RunContextWrapper[AgentDeps], table_name: str) -> str:
@@ -63,7 +64,7 @@ async def describe_table(ctx: RunContextWrapper[AgentDeps], table_name: str) -> 
     table = table_name.strip().lower()
     live = await get_table_metadata(deps.pool, [table])
     if table not in live:
-        return f"No table named '{table}' is visible to this database user." 
+        return f"No table named '{table}' is visible to this database user."
 
     return render_table(table, live[table], deps.db_config.semantics_for(table))
 
@@ -71,7 +72,11 @@ async def describe_table(ctx: RunContextWrapper[AgentDeps], table_name: str) -> 
 def _available(deps: AgentDeps) -> str:
     if not deps.results:
         return "none yet - run a query first"
-    return "; ".join(f"{rid} ({saved.purpose}, columns {saved.result.columns})" for rid, saved in deps.results.items())
+    return "; ".join(
+        f"{rid} ({saved.purpose}, columns {saved.result.columns})"
+        for rid, saved in deps.results.items()
+    )
+
 
 @function_tool
 async def render_chart(
@@ -87,7 +92,7 @@ async def render_chart(
     """Shows the user a chart built from a 'run_query' tool response.
 
     The result must already have the chart's shape: one row per x value
-    or x value and group, aggregated and ordered by x. If no result has 
+    or x value and group, aggregated and ordered by x. If no result has
     that shape, run a new query for it first.
 
     Args:
@@ -129,4 +134,5 @@ async def render_chart(
         f"chart instead. Put [[chart:{chart.id}]] on its own line where the chart belongs."
     )
 
-ALL_TOOLS = [run_query, describe_table, render_chart]
+
+ALL_TOOLS: list[Tool] = [run_query, describe_table, render_chart]

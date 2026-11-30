@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     """Runtime settings, read from .env variables."""
 
@@ -28,7 +29,7 @@ class Settings(BaseSettings):
     reasoning_effort: Literal["low", "medium", "high"] = "medium"
     max_turns: int = 20
     max_charts_per_answer: int = 3
-    max_chart_points: int = 60 # bars, points or slices along the x axis
+    max_chart_points: int = 60  # bars, points or slices along the x axis
 
     # Database
     db_pool_min_size: int = 1
@@ -46,4 +47,4 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings()  # pyright: ignore[reportCallIssue]  # fields come from the environment
