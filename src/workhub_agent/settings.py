@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # LLM
     agent_model: str = "gpt-6-luna"
     reasoning_effort: Literal["low", "medium", "high"] = "medium"
+    # Streams the model's reasoning summaries as `reasoning` events. OpenAI requires a verified
+    # organization for these; with an unverified one every run fails, hence off by default.
+    reasoning_summary: Literal["none", "auto", "concise", "detailed"] = "none"
     max_turns: int = 20
     max_charts_per_answer: int = 3
     max_chart_points: int = 60  # bars, points or slices along the x axis

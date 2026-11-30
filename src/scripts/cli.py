@@ -10,15 +10,6 @@ from workhub_agent.settings import get_settings
 
 DIM, RESET = "\033[2m", "\033[0m"
 
-STATUS_LABELS: dict[str, str] = {
-    "thinking": "💭 Дараагийн үйлдлээ төлөвлөж байна…",
-    "database_search": "🗂️ Өгөгдлийн сангаас хайж байна…",
-    "schema_lookup": "📋 Өгөгдлийн санг судалж байна…",
-    "working": "⚙️ Боловсруулж байна…",
-    "drafting_response": "📧 Хариултыг бэлтгэж байна…",
-    "preparing_chart": "📊 График бэлтгэж байна…",
-}
-
 
 def render(event: AgentEvent) -> None:
     if event.kind == "chart" and event.chart:
@@ -29,8 +20,10 @@ def render(event: AgentEvent) -> None:
         )
     elif event.kind == "token":
         print(event.text, end="", flush=True)
-    elif event.kind in STATUS_LABELS:
-        print(f"\n{DIM}{STATUS_LABELS[event.kind]}{RESET}", flush=True)
+    elif event.kind == "status":
+        print(f"\n{DIM}⏳ {event.text} [{event.tool}]{RESET}", flush=True)
+    elif event.kind == "reasoning":
+        print(f"{DIM}{event.text}{RESET}", end="", flush=True)
     elif event.kind == "completed":
         print(f"\n\n✅ Амжилттай. Танд өөр асуух асуулт байна уу?\nRun={event.run_id}")
     elif event.kind == "failed":

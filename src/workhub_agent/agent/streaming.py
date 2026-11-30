@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -10,7 +11,7 @@ import anyio
 from agents import Agent, RunConfig, Runner, StreamEvent, TResponseInputItem, gen_trace_id
 
 from workhub_agent.agent.context import AgentDeps
-from workhub_agent.agent.events import STATUS_FOR_TOOL, AgentEvent, EventKind
+from workhub_agent.agent.events import STATUS_ARG, AgentEvent, EventKind
 from workhub_agent.models import ChartSpec
 from workhub_agent.store.conversations import TurnRecord
 
@@ -35,45 +36,77 @@ def _field(obj: Any, name: str) -> Any:
     return getattr(obj, name, None)
 
 
+def status_argument(raw_tool_call: Any) -> str:
+    """The `status` the model wrote into a function call's arguments; "" when there is none
+    (hosted tools, or arguments that are not a JSON object)."""
+    arguments = _field(raw_tool_call, "arguments")
+    if not isinstance(arguments, str):
+        return ""
+    try:
+        parsed = json.loads(arguments)
+    except json.JSONDecodeError:
+        return ""
+    value = parsed.get(STATUS_ARG) if isinstance(parsed, dict) else None
+    return value.strip() if isinstance(value, str) else ""
+
+
 class EventTranslator:
     """Turns the SDK stream events of one run into numbered AgentEvents. No I/O.
 
-    Status events are sent only when the status changes. Charts that the render_chart tool
-    appended to `charts` (the run's `AgentDeps.charts`) are sent after the next tool output.
+    A tool call becomes a `status` event carrying the model's own description of the step (its
+    `status` argument); a status identical to the previous one is not repeated. Charts that the
+    render_chart tool appended to `charts` (the run's `AgentDeps.charts`) are sent after the
+    next tool output.
     """
 
     def __init__(self, run_id: str, charts: list[ChartSpec]) -> None:
         self.run_id = run_id
         self.seq = 0
-        self.current_status: EventKind | None = None
+        self.last_status: str | None = None
         self.tools_used: list[str] = []
         self._charts = charts
         self._charts_sent = 0
+        self._reasoning_sent = False
 
-    def event(self, kind: EventKind, text: str = "", chart: ChartSpec | None = None) -> AgentEvent:
+    def event(
+        self,
+        kind: EventKind,
+        text: str = "",
+        *,
+        tool: str | None = None,
+        chart: ChartSpec | None = None,
+    ) -> AgentEvent:
         self.seq += 1
-        return AgentEvent(run_id=self.run_id, seq=self.seq, kind=kind, text=text, chart=chart)
+        return AgentEvent(
+            run_id=self.run_id, seq=self.seq, kind=kind, text=text, tool=tool, chart=chart
+        )
 
-    def _status(self, kind: EventKind) -> list[AgentEvent]:
-        if kind == self.current_status:
+    def _status(self, text: str, tool: str) -> list[AgentEvent]:
+        if not text or text == self.last_status:
             return []
-        self.current_status = kind
-        return [self.event(kind)]
+        self.last_status = text
+        return [self.event("status", text, tool=tool)]
+
+    def _reasoning(self, text: str) -> list[AgentEvent]:
+        self._reasoning_sent = True
+        return [self.event("reasoning", text)]
 
     def translate(self, sdk_event: StreamEvent) -> list[AgentEvent]:
         if sdk_event.type == "raw_response_event":
             data = sdk_event.data
             if data.type == "response.output_text.delta":
-                return [*self._status("drafting_response"), self.event("token", data.delta)]
-            if data.type == "response.created":
-                return self._status("thinking")
+                return [self.event("token", data.delta)]
+            if data.type == "response.reasoning_summary_text.delta":
+                return self._reasoning(data.delta)
+            if data.type == "response.reasoning_summary_part.added" and self._reasoning_sent:
+                return self._reasoning("\n\n")  # keep summary paragraphs apart
 
         elif sdk_event.type == "run_item_stream_event":
             if sdk_event.name == "tool_called":
                 raw = sdk_event.item.raw_item
                 tool = str(_field(raw, "name") or _field(raw, "type"))
                 self.tools_used.append(tool)
-                return self._status(STATUS_FOR_TOOL.get(tool, "working"))
+                return self._status(status_argument(raw), tool)
             if sdk_event.name == "tool_output":
                 new_charts = self._charts[self._charts_sent :]
                 self._charts_sent = len(self._charts)

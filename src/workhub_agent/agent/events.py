@@ -1,32 +1,33 @@
+"""The events a run streams to the client.
+
+`kind` is the wire protocol and stays small and fixed; what the agent is doing is not encoded in
+it. Progress is a `status` event whose text the model writes itself, in Mongolian, through the
+`status` argument that every tool takes (see STATUS_ARG).
+"""
+
 from typing import Literal
 
 from pydantic import BaseModel
 
 from workhub_agent.models import ChartSpec
 
+# Every tool takes this argument: one short Mongolian sentence telling the user what the model is
+# doing in that step. The translator lifts it out of the tool call into a `status` event.
+STATUS_ARG = "status"
+
 EventKind = Literal[
-    # action events
-    "thinking",
-    "database_search",
-    "schema_lookup",
-    "preparing_chart",
-    "working",  # marks tools that doesn't have dedicated status
-    "drafting_response",
-    # content generation
+    # progress: `text` is the model's own description of the step, `tool` the tool it called
+    "status",
+    # reasoning summary deltas, only when REASONING_SUMMARY is enabled
+    "reasoning",
+    # answer text deltas
     "token",
-    "chart",  # finished chart. in `chart`; the text places it with [[chart:<id>]]
-    # ending events
+    # a finished chart in `chart`; the answer places it with [[chart:<id>]]
+    "chart",
+    # last event of a run: the full answer, or a user-facing error message
     "completed",
     "failed",
-    # charts
-    "payload",
 ]
-
-STATUS_FOR_TOOL: dict[str, EventKind] = {
-    "run_query": "database_search",
-    "describe_table": "schema_lookup",
-    "render_chart": "preparing_chart",
-}
 
 
 class AgentEvent(BaseModel):
@@ -34,6 +35,7 @@ class AgentEvent(BaseModel):
     run_id: str
     seq: int
     kind: EventKind
-    # used by token, completed or failed.
+    # status, reasoning, token, completed or failed text.
     text: str = ""
+    tool: str | None = None  # only set when kind == "status"
     chart: ChartSpec | None = None  # only set when kind == "chart"

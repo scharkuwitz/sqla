@@ -11,11 +11,12 @@ from sqlglot import exp
 
 from workhub_agent.agent import tools
 from workhub_agent.agent.context import AgentDeps
+from workhub_agent.agent.events import STATUS_ARG
 from workhub_agent.models import QueryResult
 
 
 async def _call_run_query(deps: AgentDeps, sql: str) -> str:
-    arguments = json.dumps({"sql": sql, "purpose": "test"})
+    arguments = json.dumps({"status": "Шалгаж байна", "sql": sql, "purpose": "test"})
     ctx = ToolContext(
         context=deps, tool_name="run_query", tool_call_id="call_1", tool_arguments=arguments
     )
@@ -78,3 +79,12 @@ async def test_master_query_runs_unfiltered(
 
     [sql] = executed
     assert sql == "SELECT COUNT(*) AS n FROM request AS r"
+
+
+@pytest.mark.parametrize("tool", tools.ALL_TOOLS, ids=lambda tool: tool.name)
+def test_every_tool_asks_the_model_for_a_status(tool: Any) -> None:
+    """The live progress shown to users is the `status` argument of each tool call."""
+    schema = tool.params_json_schema
+
+    assert STATUS_ARG in schema["required"]
+    assert schema["properties"][STATUS_ARG]["type"] == "string"
