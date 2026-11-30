@@ -1,3 +1,5 @@
+from typing import cast
+
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
@@ -39,7 +41,10 @@ def apply_row_filters(sql: str, filters: dict[str, str]) -> str:
         name = table.name.lower()
         if name not in filters:
             continue
-        scoped = sqlglot.parse_one(f"SELECT * FROM {name} WHERE {filters[name]}", read="postgres")
+        scoped = cast(
+            exp.Select,
+            sqlglot.parse_one(f"SELECT * FROM {name} WHERE {filters[name]}", read="postgres"),
+        )
         table.replace(scoped.subquery(table.alias_or_name))
 
     return tree.sql(dialect="postgres")

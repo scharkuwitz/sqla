@@ -30,9 +30,10 @@ async def health(runtime: RuntimeDep) -> dict[str, str]:
 
 # To be deleted later; ignore what follows.
 # This endpoint is for pure testing purposes.
-from pydantic import BaseModel
+# Imports kept here so the whole block can be removed in one cut.
+from pydantic import BaseModel  # noqa: E402
 
-from workhub_agent.auth import UserClaims, create_token
+from workhub_agent.auth import UserClaims, create_token  # noqa: E402
 
 
 class Token(BaseModel):

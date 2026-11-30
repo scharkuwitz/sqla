@@ -30,4 +30,4 @@ async def load_schema_text(pool: asyncpg.Pool, db_config: DatabaseConfig) -> str
             f"The following tables are documented in YAML database semantic metadata: {', '.join(missing)}. But they're not in the current live database. Check your database metadata configuration."
         )
 
-    return "\n\n".join(render_table(t, live[t], db_config.tables.get(t)) for t in documented)
+    return "\n\n".join(render_table(t, live[t], db_config.tables[t]) for t in documented)

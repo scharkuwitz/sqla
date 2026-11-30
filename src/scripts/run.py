@@ -43,7 +43,7 @@ if __name__ == "__main__":
     u = UserClaims(
         user_id=int(args.user),
         company_id=int(args.company),
-        permission=int(args.permission),
+        permission=args.permission,
     )
     q = args.question
 

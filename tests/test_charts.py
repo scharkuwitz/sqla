@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -30,7 +31,7 @@ BY_GROUP = saved(
 
 
 def chart(source, **overrides):
-    args = dict(
+    args: dict[str, Any] = dict(
         kind="line", x="month", y=["requests"], series=None, title="t", y_title="", max_points=60
     )
     return build_chart("chart_1", "r1", source, **(args | overrides))

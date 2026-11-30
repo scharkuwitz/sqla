@@ -7,7 +7,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 import anyio
-from agents import RunConfig, Runner, gen_trace_id
+from agents import RunConfig, Runner, TResponseInputItem, gen_trace_id
 
 from workhub_agent.charts import ChartSpec
 from workhub_agent.deps import AgentDeps
@@ -54,9 +54,9 @@ class _Emitter:
         return self.event(kind)
 
 
-def _as_input(history: list[tuple[str, str]], question: str) -> list[dict[str, str]]:
+def _as_input(history: list[tuple[str, str]], question: str) -> list[TResponseInputItem]:
     """Past turns as user/assistant messages - Second class citizens."""
-    items: list[dict[str, str]] = []
+    items: list[TResponseInputItem] = []
     for past_question, past_answer in history:
         answer = CHART_MARKER.sub("(a chart was shown here)", past_answer)
         items.append({"role": "user", "content": past_question})
@@ -99,14 +99,14 @@ async def stream_agent_events(
 
         async for event in result.stream_events():
             if event.type == "raw_response_event":
-                kind = event.data.type
-                if kind == "response.output_text.delta":
+                data = event.data
+                if data.type == "response.output_text.delta":
                     if change := emitter.status_change("drafting_response"):
                         yield change
 
-                    yield emitter.event("token", event.data.delta)
+                    yield emitter.event("token", data.delta)
 
-                elif kind == "response.created":
+                elif data.type == "response.created":
                     if change := emitter.status_change("thinking"):
                         yield change
 
@@ -143,7 +143,9 @@ async def stream_agent_events(
             user_id=user.user_id,
             permission=user.permission,
             question=question,
-            answer=str(result.final_output) if outcome == "completed" else None,
+            answer=str(result.final_output)
+            if result is not None and outcome == "completed"
+            else None,
             outcome=outcome,
             error=error,
             tools_used=tools_used,

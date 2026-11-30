@@ -58,7 +58,7 @@ def test_non_read_queries_are_rejected(sql: str, reason: str) -> None:
         check_query(sql)
 
 
-def _filtered_tables(tree: exp.Expression, name: str) -> list[exp.Table]:
+def _filtered_tables(tree: exp.Expr, name: str) -> list[exp.Table]:
     return [t for t in tree.find_all(exp.Table) if t.name.lower() == name]
 
 

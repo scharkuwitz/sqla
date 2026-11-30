@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -26,7 +27,9 @@ CONFIG = DatabaseConfig.model_validate(
         pytest.param(3, {}, id="master-unfiltered"),
     ],
 )
-def test_filters_for_each_permission_level(permission: int, expected: dict[str, str]) -> None:
+def test_filters_for_each_permission_level(
+    permission: Literal[1, 2, 3], expected: dict[str, str]
+) -> None:
     user = UserClaims(user_id=15, company_id=20, permission=permission)
     assert CONFIG.filters_for(user) == expected
 

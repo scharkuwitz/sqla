@@ -1,5 +1,5 @@
 import asyncpg
-from agents import RunContextWrapper, function_tool
+from agents import RunContextWrapper, Tool, function_tool
 
 from workhub_agent.charts import ChartRejected, ChartType, SavedResult, build_chart
 from workhub_agent.db import fetch, get_table_metadata
@@ -135,4 +135,4 @@ async def render_chart(
     )
 
 
-ALL_TOOLS = [run_query, describe_table, render_chart]
+ALL_TOOLS: list[Tool] = [run_query, describe_table, render_chart]

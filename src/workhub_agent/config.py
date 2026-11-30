@@ -21,7 +21,10 @@ class DatabaseConfig(BaseModel):
         return self.tables.get(table, TableSemantics())
 
     def filters_for(self, user: UserClaims) -> dict[str, str]:
-        templates = self.row_filters.get(user.permission, {})
+        permission = user.permission
+        if permission == 3:  # master: never row-filtered
+            return {}
+        templates = self.row_filters.get(permission, {})
         return {
             table.lower(): template.format(
                 user_id=int(user.user_id), company_id=int(user.company_id)
