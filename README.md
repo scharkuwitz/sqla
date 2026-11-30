@@ -27,6 +27,8 @@ Settings are read from environment variables, or from a `.env` file in the worki
 | `STATEMENT_TIMEOUT_MS`, `MAX_RESULTS_ROWS` | | Limits on each model-written query |
 | `CONVERSATION_LIST_LIMIT`, `TURN_LIST_LIMIT` | | Page sizes of the listing endpoints |
 | `SCHEMA_CONFIG_PATH` | | Path to the schema documentation (default `config/database.yaml`) |
+| `PROMPT_PATH` | | Path to the system prompt template (default `config/prompt.md`) |
+| `TIMEZONE` | | IANA timezone that decides what "today" means to the agent (default `Asia/Ulaanbaatar`) |
 
 ## Running locally
 
@@ -92,15 +94,21 @@ Conversations are visible only to the user who created them. Another user's conv
 
 `run_id` matches the OpenAI trace ID and the `run_id` stored in `agent.turns`.
 
+## The system prompt
+
+The agent's instructions are in `config/prompt.md`, a template with sections for role, communication style, answer format, working method, data correctness, charts and boundaries. Placeholders are written `{{name}}`. Limits (`{{max_turns}}`, `{{max_rows}}`, `{{max_charts}}`, `{{max_chart_points}}`) are filled from the settings, so changing one in `.env` changes both the enforcement and the prompt. `{{global_notes}}` and `{{schema}}` come from `config/database.yaml`, and the date, user, access level and row filters are filled per request. The app refuses to start if the template uses an unknown placeholder or leaves one out. Edit the file and restart to change the wording.
+
+`uv run python src/scripts/eval_prompt.py --out answers.md` runs a fixed set of Mongolian questions through the agent against the real database and OpenAI, applies automated checks (language, register, schema names, chart and turn limits) and writes the answers to a file for review. Keep that file out of the repository: it contains real figures. Use `--prompt other.md` to compare two prompts.
+
 ## Documenting tables
 
 The agent only knows the tables described in `config/database.yaml`:
 
-- `global_notes`: domain context included in the prompt.
-- `tables.<name>`: a `description` plus `columns` notes for the columns whose meaning isn't obvious (joins, enums, free-text quality). Column names and types are read from the live database at startup.
+- `global_notes`: domain context included in the prompt: status rules, data caveats and the terms employees use.
+- `tables.<name>`: a `description` plus `columns` notes for the columns whose meaning isn't obvious (joins, enums, free-text quality). Column names and types are read from the live database at startup. `hidden_columns` lists columns (personal data, credentials) that are left out of the text the model receives. This keeps their names out of the prompt; it does not block a query from selecting them.
 - `row_filters.<level>.<table>`: a predicate added to every query on that table for permission level 1 or 2. `{user_id}` and `{company_id}` are substituted from the token.
 
-The app fails at startup if a documented table doesn't exist in the database. To expose a new table, add it under `tables`. If its rows belong to users or companies, also add a `row_filters` entry for each level. The schema text is built once per process, so restart the app after editing. `uv run python src/scripts/preview_schema.py` prints the text the model receives.
+The app fails at startup if a documented table doesn't exist in the database. To expose a new table, add it under `tables`. If its rows belong to users or companies, also add a `row_filters` entry for each level. Keep the notes short, since they are part of every prompt: `tests/test_config.py` caps their size. Check each documented column against the live database before writing a note. The schema text is built once per process, so restart the app after editing. `uv run python src/scripts/preview_schema.py` prints the text the model receives.
 
 ## Database migrations
 
