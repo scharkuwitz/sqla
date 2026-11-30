@@ -10,6 +10,9 @@ from workhub_agent.auth import UserClaims
 class TableSemantics(BaseModel):
     description: str = ""
     columns: dict[str, str] = Field(default_factory=dict)
+    # Left out of the schema text the model sees (personal data, credentials). This only
+    # keeps the names out of the prompt; it does not stop a query from selecting them.
+    hidden_columns: list[str] = Field(default_factory=list)
 
 
 class DatabaseConfig(BaseModel):
