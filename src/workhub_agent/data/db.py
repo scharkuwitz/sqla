@@ -1,11 +1,10 @@
 import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
-from typing import Any
 
 import asyncpg
 
+from workhub_agent.models import QueryResult
 from workhub_agent.settings import Settings
 
 
@@ -33,27 +32,6 @@ async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool]:
         yield pool
     finally:
         await pool.close()
-
-
-@dataclass
-class QueryResult:
-    columns: list[str]
-    rows: list[list[Any]]
-    truncated: bool
-
-    def to_json(self, result_id: str | None = None) -> str:
-        payload: dict[str, Any] = {"result_id": result_id} if result_id else {}
-        payload |= {
-            "columns": self.columns,
-            "rows": self.rows,
-            "row_count": len(self.rows),
-            "truncated": self.truncated,
-        }
-
-        if self.truncated:
-            payload["hint"] = "Results truncated.Process data efficiently.Use filter or grouping."
-
-        return json.dumps(payload, default=str, ensure_ascii=False)
 
 
 async def fetch(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int) -> QueryResult:

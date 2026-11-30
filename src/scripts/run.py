@@ -3,12 +3,12 @@ import asyncio
 
 from agents import Runner
 
-from workhub_agent.agent import build_agent, configure_openai
+from workhub_agent.agent.builder import build_agent, configure_openai
+from workhub_agent.agent.context import AgentDeps
 from workhub_agent.auth import UserClaims
-from workhub_agent.config import load_database_config
-from workhub_agent.db import open_pool
-from workhub_agent.deps import AgentDeps
-from workhub_agent.schema import load_schema_text
+from workhub_agent.data.config import load_database_config
+from workhub_agent.data.db import open_pool
+from workhub_agent.data.schema import load_schema_text
 from workhub_agent.settings import get_settings
 
 parser = argparse.ArgumentParser()

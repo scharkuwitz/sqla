@@ -2,11 +2,11 @@ import argparse
 import asyncio
 from uuid import UUID
 
+from workhub_agent.agent.events import AgentEvent
+from workhub_agent.agent.streaming import stream_agent_events
 from workhub_agent.auth import UserClaims
-from workhub_agent.events import AgentEvent
 from workhub_agent.runtime import open_runtime
 from workhub_agent.settings import get_settings
-from workhub_agent.streaming import stream_agent_events
 
 DIM, RESET = "\033[2m", "\033[0m"
 

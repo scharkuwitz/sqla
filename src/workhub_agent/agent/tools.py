@@ -1,11 +1,12 @@
 import asyncpg
 from agents import RunContextWrapper, Tool, function_tool
 
-from workhub_agent.charts import ChartRejected, ChartType, SavedResult, build_chart
-from workhub_agent.db import fetch, get_table_metadata
-from workhub_agent.deps import AgentDeps
-from workhub_agent.schema import render_table
-from workhub_agent.sql_guard import QueryRejected, prepare_query
+from workhub_agent.agent.charts import ChartRejected, build_chart
+from workhub_agent.agent.context import AgentDeps
+from workhub_agent.data.db import fetch, get_table_metadata
+from workhub_agent.data.schema import render_table
+from workhub_agent.data.sql_guard import QueryRejected, prepare_query
+from workhub_agent.models import ChartType, SavedResult
 
 
 @function_tool

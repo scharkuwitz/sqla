@@ -9,9 +9,9 @@ import sqlglot
 from agents.tool_context import ToolContext
 from sqlglot import exp
 
-from workhub_agent import tools
-from workhub_agent.db import QueryResult
-from workhub_agent.deps import AgentDeps
+from workhub_agent.agent import tools
+from workhub_agent.agent.context import AgentDeps
+from workhub_agent.models import QueryResult
 
 
 async def _call_run_query(deps: AgentDeps, sql: str) -> str:

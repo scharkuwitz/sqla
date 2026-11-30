@@ -4,9 +4,9 @@ from typing import Literal, cast
 import asyncpg
 import pytest
 
+from workhub_agent.agent.context import AgentDeps
 from workhub_agent.auth import UserClaims
-from workhub_agent.config import DatabaseConfig
-from workhub_agent.deps import AgentDeps
+from workhub_agent.data.config import DatabaseConfig
 from workhub_agent.settings import Settings
 
 ROW_FILTERS = {

@@ -7,7 +7,7 @@ import asyncpg
 from pydantic import BaseModel, Field
 
 from workhub_agent.auth import UserClaims
-from workhub_agent.charts import ChartSpec
+from workhub_agent.models import ChartSpec
 
 
 class Conversation(BaseModel):

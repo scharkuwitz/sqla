@@ -4,7 +4,7 @@ from typing import Literal
 import pytest
 
 from workhub_agent.auth import UserClaims
-from workhub_agent.config import DatabaseConfig, TableSemantics, load_database_config
+from workhub_agent.data.config import DatabaseConfig, TableSemantics, load_database_config
 
 REPO_CONFIG = Path(__file__).resolve().parent.parent / "config" / "database.yaml"
 

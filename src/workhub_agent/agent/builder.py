@@ -3,11 +3,11 @@ from datetime import date
 from agents import Agent, ModelSettings, RunContextWrapper, set_default_openai_key
 from openai.types.shared import Reasoning
 
+from workhub_agent.agent.context import AgentDeps
+from workhub_agent.agent.tools import ALL_TOOLS
 from workhub_agent.auth import ACCESS_LEVELS
-from workhub_agent.config import DatabaseConfig
-from workhub_agent.deps import AgentDeps
+from workhub_agent.data.config import DatabaseConfig
 from workhub_agent.settings import Settings
-from workhub_agent.tools import ALL_TOOLS
 
 STATIC_INSTRUCTIONS = """\
 You are a data analyst for Max Group's Workhub platform, an organization wide request approval system. You primarily answer questions or prepare reports by querying Worhub PostgreSQL with your tools.

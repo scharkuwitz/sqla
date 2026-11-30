@@ -24,12 +24,12 @@ from openai.types.responses import (
     ResponseTextDeltaEvent,
 )
 
-from workhub_agent import streaming
-from workhub_agent.charts import ChartSpec, Dataset
-from workhub_agent.deps import AgentDeps
-from workhub_agent.events import AgentEvent
-from workhub_agent.store import TurnRecord
-from workhub_agent.streaming import USER_ERR, EventTranslator, stream_agent_events
+from workhub_agent.agent import streaming
+from workhub_agent.agent.context import AgentDeps
+from workhub_agent.agent.events import AgentEvent
+from workhub_agent.agent.streaming import USER_ERR, EventTranslator, stream_agent_events
+from workhub_agent.models import ChartSpec, Dataset
+from workhub_agent.store.conversations import TurnRecord
 
 AGENT = Agent[Any](name="test")
 

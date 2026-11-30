@@ -4,9 +4,9 @@ from fastapi import APIRouter, status
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
-from workhub_agent.dependencies import AgentDepsDep, OwnedConversationId, RuntimeDep, UserDep
-from workhub_agent.store import Conversation, Turn
-from workhub_agent.streaming import stream_agent_events
+from workhub_agent.agent.streaming import stream_agent_events
+from workhub_agent.api.dependencies import AgentDepsDep, OwnedConversationId, RuntimeDep, UserDep
+from workhub_agent.store.conversations import Conversation, Turn
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 

@@ -9,10 +9,10 @@ from uuid import UUID
 import anyio
 from agents import Agent, RunConfig, Runner, StreamEvent, TResponseInputItem, gen_trace_id
 
-from workhub_agent.charts import ChartSpec
-from workhub_agent.deps import AgentDeps
-from workhub_agent.events import STATUS_FOR_TOOL, AgentEvent, EventKind
-from workhub_agent.store import TurnRecord
+from workhub_agent.agent.context import AgentDeps
+from workhub_agent.agent.events import STATUS_FOR_TOOL, AgentEvent, EventKind
+from workhub_agent.models import ChartSpec
+from workhub_agent.store.conversations import TurnRecord
 
 logger = logging.getLogger(__name__)
 

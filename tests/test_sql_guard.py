@@ -2,7 +2,7 @@ import pytest
 import sqlglot
 from sqlglot import exp
 
-from workhub_agent.sql_guard import QueryRejected, prepare_query
+from workhub_agent.data.sql_guard import QueryRejected, prepare_query
 
 PREDICATE = "created_user_id = 7"
 FILTERS = {"request": PREDICATE}
