@@ -41,7 +41,7 @@ function newRun() {
     started: performance.now(),
     controller: new AbortController(),
     answer: "",
-    charts: new Map(), // chart id -> { spec, box }
+    charts: new Map(), // chart id -> { spec, box, chart }
     stats: {
       run_id: "-",
       events: 0,
@@ -271,7 +271,10 @@ function chartConfig(spec) {
   };
 }
 
+// Returns the chart's figure and its Chart.js instance (null without Chart.js). Chart.js keeps
+// every instance in a global registry until destroy(), so the caller must destroy it.
 function buildChart(spec) {
+  let chart = null;
   const box = document.createElement("figure");
   box.className = "chart-box";
   const caption = document.createElement("figcaption");
@@ -285,13 +288,18 @@ function buildChart(spec) {
     const canvas = document.createElement("canvas");
     holder.append(canvas);
     box.append(holder, caption);
-    new window.Chart(canvas, chartConfig(spec));
+    chart = new window.Chart(canvas, chartConfig(spec));
   } else {
     const pre = document.createElement("pre");
     pre.textContent = JSON.stringify(spec, null, 2);
     box.append(pre, caption);
   }
-  return box;
+  return { box, chart };
+}
+
+function destroyCharts(previous) {
+  if (!previous) return;
+  for (const { chart } of previous.charts.values()) chart?.destroy();
 }
 
 function queueRender() {
@@ -365,7 +373,8 @@ function handleEvent(event) {
       closeGroups();
       const spec = event.chart;
       s.charts += 1;
-      run.charts.set(spec.id, { spec, box: buildChart(spec) });
+      run.charts.get(spec.id)?.chart?.destroy(); // a repeated id replaces the earlier chart
+      run.charts.set(spec.id, { spec, ...buildChart(spec) });
       logRow("chart", event.seq, `${spec.id} ${spec.type} "${spec.title}" · ${spec.labels.length} points · ${spec.datasets.map((d) => d.label).join(", ")}`);
       queueRender();
       break;
@@ -431,6 +440,7 @@ async function ask(question) {
     setStatus("failed", "Paste a JWT first.");
     return;
   }
+  destroyCharts(run);
   run = newRun();
   el.answer.replaceChildren();
   el.looseCharts.replaceChildren();
