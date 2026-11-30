@@ -2,10 +2,14 @@ import pytest
 import sqlglot
 from sqlglot import exp
 
-from workhub_agent.sql_guard import QueryRejected, apply_row_filters, check_query
+from workhub_agent.sql_guard import QueryRejected, prepare_query
 
 PREDICATE = "created_user_id = 7"
 FILTERS = {"request": PREDICATE}
+
+
+def _same_tree(a: str, b: str) -> bool:
+    return sqlglot.parse_one(a, read="postgres") == sqlglot.parse_one(b, read="postgres")
 
 
 @pytest.mark.parametrize(
@@ -25,11 +29,11 @@ FILTERS = {"request": PREDICATE}
     ],
 )
 def test_read_queries_are_accepted(sql: str) -> None:
-    assert check_query(sql) == sql
+    assert _same_tree(prepare_query(sql, {}), sql)
 
 
 def test_trailing_semicolon_and_whitespace_are_stripped() -> None:
-    assert check_query("  SELECT 1;  ") == "SELECT 1"
+    assert prepare_query("  SELECT 1;  ", {}) == "SELECT 1"
 
 
 @pytest.mark.parametrize(
@@ -51,11 +55,16 @@ def test_trailing_semicolon_and_whitespace_are_stripped() -> None:
         pytest.param("SELECT * FROM pg_catalog.pg_user", "non-public", id="pg-catalog"),
         pytest.param("SELECT * FROM agent.turns", "non-public", id="agent-schema"),
         pytest.param("SELEC 1 FRM", "Could not parse", id="unparseable"),
+        pytest.param("SELECT (1", "Could not parse", id="unbalanced-parenthesis"),
+        pytest.param("SELECT 'abc FROM request", "Could not parse", id="unclosed-string"),
+        pytest.param('SELECT "id FROM request', "Could not parse", id="unclosed-identifier"),
     ],
 )
-def test_non_read_queries_are_rejected(sql: str, reason: str) -> None:
+@pytest.mark.parametrize("filters", [{}, FILTERS], ids=["unfiltered", "filtered"])
+def test_non_read_queries_are_rejected(sql: str, reason: str, filters: dict[str, str]) -> None:
+    # Rejection must not depend on whether the user has row filters.
     with pytest.raises(QueryRejected, match=reason):
-        check_query(sql)
+        prepare_query(sql, filters)
 
 
 def _filtered_tables(tree: exp.Expr, name: str) -> list[exp.Table]:
@@ -106,10 +115,18 @@ def _assert_every_reference_is_scoped(sql: str, table: str, predicate: str) -> N
     ],
 )
 def test_every_reference_to_a_filtered_table_is_scoped(sql: str) -> None:
-    rewritten = apply_row_filters(sql, FILTERS)
+    rewritten = prepare_query(sql, FILTERS)
     _assert_every_reference_is_scoped(rewritten, "request", PREDICATE)
     # The rewrite must still be a valid read query.
-    check_query(rewritten)
+    prepare_query(rewritten, {})
+
+
+def test_each_filtered_reference_gets_the_predicate_exactly_once() -> None:
+    sql = "SELECT a.id FROM request a JOIN request b ON a.parent_id = b.id"
+    tree = sqlglot.parse_one(prepare_query(sql, FILTERS), read="postgres")
+    # Two references, each wrapped once: no subquery nested inside another.
+    assert len(list(tree.find_all(exp.Subquery))) == 2
+    assert len(list(tree.find_all(exp.Where))) == 2
 
 
 @pytest.mark.parametrize(
@@ -120,21 +137,17 @@ def test_every_reference_to_a_filtered_table_is_scoped(sql: str) -> None:
     ],
 )
 def test_rewrite_keeps_the_name_outer_columns_refer_to(sql: str, alias: str) -> None:
-    tree = sqlglot.parse_one(apply_row_filters(sql, FILTERS), read="postgres")
+    tree = sqlglot.parse_one(prepare_query(sql, FILTERS), read="postgres")
     subquery = tree.find(exp.Subquery)
     assert subquery is not None
     assert subquery.alias == alias
 
 
-def _same_tree(a: str, b: str) -> bool:
-    return sqlglot.parse_one(a, read="postgres") == sqlglot.parse_one(b, read="postgres")
-
-
 def test_unfiltered_tables_are_left_alone() -> None:
     sql = "SELECT p.id FROM purchase_order p"
-    assert _same_tree(apply_row_filters(sql, FILTERS), sql)
+    assert _same_tree(prepare_query(sql, FILTERS), sql)
 
 
 def test_no_filters_is_a_no_op() -> None:
     sql = "SELECT r.id FROM request r"
-    assert _same_tree(apply_row_filters(sql, {}), sql)
+    assert _same_tree(prepare_query(sql, {}), sql)

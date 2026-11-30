@@ -7,7 +7,6 @@ from typing import Any
 import asyncpg
 
 from workhub_agent.settings import Settings
-from workhub_agent.sql_guard import check_query
 
 
 async def _init_connection(conn: asyncpg.Connection) -> None:
@@ -58,12 +57,11 @@ class QueryResult:
 
 
 async def fetch(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int) -> QueryResult:
+    """Run a query in a read-only transaction and return at most `max_rows` rows.
 
-    # print(f"Query шалгаж байна")
-    # print(f"\t{sql}")
-    _ = check_query(sql)
-    # print(f"Шалгалт давсан.")
-
+    `sql` must already have gone through `sql_guard.prepare_query`; this function does not
+    validate it again.
+    """
     async with pool.acquire() as conn:
         async with conn.transaction(readonly=True):
             await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")

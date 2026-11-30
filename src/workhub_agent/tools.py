@@ -5,7 +5,7 @@ from workhub_agent.charts import ChartRejected, ChartType, SavedResult, build_ch
 from workhub_agent.db import fetch, get_table_metadata
 from workhub_agent.deps import AgentDeps
 from workhub_agent.schema import render_table
-from workhub_agent.sql_guard import QueryRejected, apply_row_filters, check_query
+from workhub_agent.sql_guard import QueryRejected, prepare_query
 
 
 @function_tool
@@ -25,13 +25,8 @@ async def run_query(ctx: RunContextWrapper[AgentDeps], sql: str, purpose: str) -
         purpose: One short phrase saying what this result shows, e.g. "Төлбөрийн хүсэлт, сараар, 2026 он"
     """
     deps = ctx.context
-    filters = deps.db_config.filters_for(deps.user)
     try:
-        sql = apply_row_filters(sql, filters)
-        sql = check_query(sql)
-        filters = deps.db_config.filters_for(deps.user)
-        if filters:
-            sql = apply_row_filters(sql, filters)
+        sql = prepare_query(sql, deps.db_config.filters_for(deps.user))
     except QueryRejected as error:
         return f"Query rejected: {error} Fix the SQL and try again."
 
