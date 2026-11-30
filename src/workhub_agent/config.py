@@ -1,13 +1,16 @@
 from pathlib import Path
+from typing import Literal
 
 import yaml
-from typing import Literal
+from pydantic import BaseModel, Field
+
 from workhub_agent.auth import UserClaims
-from pydantic import BaseModel, Field, model_validator
+
 
 class TableSemantics(BaseModel):
     description: str = ""
     columns: dict[str, str] = Field(default_factory=dict)
+
 
 class DatabaseConfig(BaseModel):
     global_notes: str = ""
@@ -17,12 +20,13 @@ class DatabaseConfig(BaseModel):
     def semantics_for(self, table: str) -> TableSemantics:
         return self.tables.get(table, TableSemantics())
 
-
     def filters_for(self, user: UserClaims) -> dict[str, str]:
         templates = self.row_filters.get(user.permission, {})
-        return { 
-            table.lower(): template.format(user_id=int(user.user_id), company_id=int(user.company_id))
-            for table, template in templates.items() 
+        return {
+            table.lower(): template.format(
+                user_id=int(user.user_id), company_id=int(user.company_id)
+            )
+            for table, template in templates.items()
         }
 
 

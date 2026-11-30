@@ -1,25 +1,19 @@
-import asyncio
-
+import logging
 import os
 import re
 import time
-import anyio
-import logging
-
-from workhub_agent.deps import AgentDeps
-from workhub_agent.events import AgentEvent, EventKind, STATUS_FOR_TOOL
-
 from collections.abc import AsyncGenerator
-from agents import Agent, gen_trace_id, Runner, RunConfig
-
-from datetime import datetime, UTC
 from typing import Any, Literal
-
 from uuid import UUID
-from workhub_agent.runtime import Runtime
-from workhub_agent.store import Turn, TurnRecord
+
+import anyio
+from agents import RunConfig, Runner, gen_trace_id
 
 from workhub_agent.charts import ChartSpec
+from workhub_agent.deps import AgentDeps
+from workhub_agent.events import STATUS_FOR_TOOL, AgentEvent, EventKind
+from workhub_agent.runtime import Runtime
+from workhub_agent.store import TurnRecord
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +22,16 @@ CHART_MARKER = re.compile(r"\[\[chart:[^\]]*\]\]")
 USER_ERR = "Уучлаарай, AI процессийн явцад алдаа гарлаа. Дараа дахин оролдоно уу."
 MAX_HISTORY_ANSWER_CHARS = 4000
 
+
 def _field(obj: Any, name: str) -> Any:
     if isinstance(obj, dict):
         return obj.get(name)
     return getattr(obj, name)
 
+
 class _Emitter:
     """Numbers events in a run. Avoids repeating the same status."""
+
     def __init__(self, run_id: str) -> None:
         self.run_id = run_id
         self.seq = 0
@@ -56,6 +53,7 @@ class _Emitter:
         self.current_status = kind
         return self.event(kind)
 
+
 def _as_input(history: list[tuple[str, str]], question: str) -> list[dict[str, str]]:
     """Past turns as user/assistant messages - Second class citizens."""
     items: list[dict[str, str]] = []
@@ -66,12 +64,13 @@ def _as_input(history: list[tuple[str, str]], question: str) -> list[dict[str, s
     items.append({"role": "user", "content": question})
     return items
 
+
 async def stream_agent_events(
-        runtime: Runtime,
-        question: str, 
-        deps: AgentDeps,
-        conversation_id: UUID,
-    ) -> AsyncGenerator[AgentEvent]:
+    runtime: Runtime,
+    question: str,
+    deps: AgentDeps,
+    conversation_id: UUID,
+) -> AsyncGenerator[AgentEvent]:
 
     user = deps.user
     run_id = gen_trace_id()
@@ -94,7 +93,7 @@ async def stream_agent_events(
                 workflow_name="Workhub agent",
                 trace_id=run_id,
                 group_id=str(conversation_id),
-                trace_metadata={"user_id": str(user.user_id), "permission": str(user.permission)}
+                trace_metadata={"user_id": str(user.user_id), "permission": str(user.permission)},
             ),
         )
 
@@ -135,7 +134,7 @@ async def stream_agent_events(
     finally:
         if result is not None and not result.is_complete:
             result.cancel()
-        
+
         usage = result.context_wrapper.usage if result is not None else None
         record = TurnRecord(
             run_id=run_id,
@@ -161,7 +160,11 @@ async def stream_agent_events(
                 logger.exception("Could not save turn %s", run_id)
 
         logger.info(
-            f"run %s %s user=%s level=%s %dms tools=%s", 
-            run_id, outcome, user.user_id, user.permission, 
-            record.duration_ms, ",".join(tools_used) or ""
+            "run %s %s user=%s level=%s %dms tools=%s",
+            run_id,
+            outcome,
+            user.user_id,
+            user.permission,
+            record.duration_ms,
+            ",".join(tools_used) or "",
         )

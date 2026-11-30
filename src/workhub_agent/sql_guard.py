@@ -2,7 +2,6 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
 
-from workhub_agent.auth import UserClaims
 
 class QueryRejected(ValueError):
     """Raised when a model-written query is not a read query."""

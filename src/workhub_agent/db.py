@@ -1,22 +1,26 @@
 import json
-import asyncpg
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+import asyncpg
+
 from workhub_agent.settings import Settings
 from workhub_agent.sql_guard import check_query
 
+
 async def _init_connection(conn: asyncpg.Connection) -> None:
     await conn.set_type_codec(
-        "jsonb", schema="pg_catalog",
+        "jsonb",
+        schema="pg_catalog",
         encoder=lambda value: json.dumps(value, ensure_ascii=False),
         decoder=json.loads,
     )
 
+
 @asynccontextmanager
-async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool, None]:
+async def open_pool(settings: Settings) -> AsyncGenerator[asyncpg.Pool]:
 
     pool = await asyncpg.create_pool(
         dsn=settings.database_url.get_secret_value(),
@@ -44,21 +48,13 @@ class QueryResult:
             "columns": self.columns,
             "rows": self.rows,
             "row_count": len(self.rows),
-            "truncated": self.truncated
+            "truncated": self.truncated,
         }
 
         if self.truncated:
-            payload["hint"] = (
-                "Results truncated."
-                "Process data efficiently."
-                "Use filter or grouping."
-            )
-            
-        return json.dumps(
-                payload, 
-                default=str,
-                ensure_ascii=False
-            )
+            payload["hint"] = "Results truncated.Process data efficiently.Use filter or grouping."
+
+        return json.dumps(payload, default=str, ensure_ascii=False)
 
 
 async def fetch(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int) -> QueryResult:
@@ -67,7 +63,7 @@ async def fetch(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int)
     # print(f"\t{sql}")
     _ = check_query(sql)
     # print(f"Шалгалт давсан.")
-    
+
     async with pool.acquire() as conn:
         async with conn.transaction(readonly=True):
             await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")
@@ -78,14 +74,12 @@ async def fetch(pool: asyncpg.Pool, sql: str, *, max_rows: int, timeout_ms: int)
 
     truncated = len(records) > max_rows
     rows = [list(r.values()) for r in records[:max_rows]]
-    return QueryResult(
-            columns=columns,
-            rows=rows,
-            truncated=truncated
-        )
+    return QueryResult(columns=columns, rows=rows, truncated=truncated)
 
 
-async def get_table_metadata(pool: asyncpg.Pool, tables: list[str]) -> dict[str, list[tuple[str, str]]]:
+async def get_table_metadata(
+    pool: asyncpg.Pool, tables: list[str]
+) -> dict[str, list[tuple[str, str]]]:
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
@@ -96,7 +90,7 @@ async def get_table_metadata(pool: asyncpg.Pool, tables: list[str]) -> dict[str,
             """,
             tables,
         )
-    
+
     columns: dict[str, list[tuple[str, str]]] = {}
     for row in rows:
         columns.setdefault(row["table_name"], []).append((row["column_name"], row["udt_name"]))

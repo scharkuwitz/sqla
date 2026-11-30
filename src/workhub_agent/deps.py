@@ -2,15 +2,16 @@ from dataclasses import dataclass, field
 
 import asyncpg
 
+from workhub_agent.auth import UserClaims
+from workhub_agent.charts import ChartSpec, SavedResult
 from workhub_agent.config import DatabaseConfig
 from workhub_agent.settings import Settings
-from workhub_agent.auth import UserClaims
 
-from workhub_agent.charts import ChartSpec, SavedResult
 
 @dataclass
 class AgentDeps:
     """Everything a tool needs at runtime. Passed to the SDK as `context` and is never shown to the LLM."""
+
     pool: asyncpg.Pool
     db_config: DatabaseConfig
     settings: Settings

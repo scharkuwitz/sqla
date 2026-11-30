@@ -17,7 +17,9 @@ FILTERS = {"request": PREDICATE}
             "SELECT pr.*, s.name FROM pr LEFT JOIN workflow_status s ON s.id = pr.status_id",
             id="cte-and-join",
         ),
-        pytest.param("SELECT id FROM request UNION ALL SELECT id FROM purchase_order", id="union-all"),
+        pytest.param(
+            "SELECT id FROM request UNION ALL SELECT id FROM purchase_order", id="union-all"
+        ),
         pytest.param("SELECT * FROM public.request", id="explicit-public-schema"),
         pytest.param("SELECT * FROM PUBLIC.request", id="public-schema-any-case"),
     ],
@@ -69,7 +71,9 @@ def _assert_every_reference_is_scoped(sql: str, table: str, predicate: str) -> N
     for ref in refs:
         select = ref.find_ancestor(exp.Select)
         assert select is not None
-        assert isinstance(select.parent, exp.Subquery), f"{table} is not wrapped in a subquery: {sql}"
+        assert isinstance(select.parent, exp.Subquery), (
+            f"{table} is not wrapped in a subquery: {sql}"
+        )
         where = select.args.get("where")
         assert where is not None and where.this == expected_where, f"unscoped {table} in: {sql}"
 
