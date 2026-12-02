@@ -12,10 +12,13 @@ its database name contains "test", e.g.:
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
+from urllib.parse import urlparse
 
 import asyncpg
 import pytest
 
+from workhub_agent.auth import UserClaims
+from workhub_agent.data.db import _init_connection  # pyright: ignore[reportPrivateUsage]
 from workhub_agent.migrate import (
     MigrationError,
     applied_versions,
@@ -23,7 +26,11 @@ from workhub_agent.migrate import (
     migrate,
     pending,
 )
-from workhub_agent.store.conversations import ConversationStore, SchemaError
+from workhub_agent.store.conversations import (
+    ConversationStore,
+    SchemaError,
+    TurnRecord,
+)
 
 # --- discovery ---------------------------------------------------------------------------
 
@@ -159,3 +166,161 @@ async def test_store_schema_check_fails_until_migrated(conn: asyncpg.Connection)
             await store.verify_schema()
     finally:
         await pool.close()
+
+
+# --- the store's startup check against a restricted app role ------------------------------
+
+APP_ROLE = "agent_app_test"
+APP_PASSWORD = "app-test-pw"
+
+# What the store's statements need; deliberately narrower than "all privileges", with UPDATE
+# limited to the columns the store sets.
+APP_GRANTS = """
+GRANT USAGE ON SCHEMA agent TO agent_app_test;
+GRANT SELECT, INSERT ON agent.conversations, agent.turns TO agent_app_test;
+GRANT UPDATE (title, updated_at, deleted_at) ON agent.conversations TO agent_app_test;
+GRANT USAGE ON SEQUENCE agent.turns_id_seq TO agent_app_test;
+"""
+
+
+@pytest.fixture
+async def app_store(conn: asyncpg.Connection) -> AsyncIterator[ConversationStore]:
+    """A migrated schema, accessed as a role with only the grants in APP_GRANTS. Tests change
+    the schema or grants through `conn` (the owner) and call `verify_schema` again."""
+    assert TEST_DATABASE_URL
+    await conn.execute(f"DROP ROLE IF EXISTS {APP_ROLE}")
+    await conn.execute(f"CREATE ROLE {APP_ROLE} LOGIN PASSWORD '{APP_PASSWORD}'")
+    await migrate(conn, discover())
+    await conn.execute(APP_GRANTS)
+    url = urlparse(TEST_DATABASE_URL)
+    pool = await asyncpg.create_pool(
+        host=url.hostname,
+        port=url.port,
+        database=url.path.lstrip("/"),
+        user=APP_ROLE,
+        password=APP_PASSWORD,
+        min_size=1,
+        max_size=1,
+        init=_init_connection,  # the app's jsonb codec
+    )
+    try:
+        yield ConversationStore(pool)
+    finally:
+        await pool.close()
+        await conn.execute("DROP SCHEMA IF EXISTS agent CASCADE")
+        await conn.execute(f"DROP ROLE IF EXISTS {APP_ROLE}")
+
+
+async def _store_works(store: ConversationStore) -> None:
+    """Run every statement the store issues, to confirm the check agrees with reality."""
+    user = UserClaims(user_id=1, company_id=1, permission=1)
+    conversation = await store.create(user, "hello")
+    await store.save_turn(
+        conversation.id,
+        TurnRecord(
+            run_id="run-1",
+            user_id=1,
+            permission=1,
+            question="q",
+            answer="a",
+            outcome="completed",
+            tools_used=[],
+            model_calls=1,
+            input_tokens=1,
+            output_tokens=1,
+            duration_ms=1,
+            worker_pid=1,
+        ),
+    )
+    assert await store.is_owner(conversation.id, 1)
+    assert len(await store.turns(conversation.id, limit=10)) == 1
+    assert len(await store.history(conversation.id, 10)) == 1
+    assert len(await store.list_for(1, limit=10)) == 1
+    await store.soft_delete(conversation.id)
+
+
+@needs_db
+@pytest.mark.anyio
+async def test_minimal_grants_pass_and_the_store_works(app_store: ConversationStore) -> None:
+    """Column-level UPDATE and no table-level UPDATE/DELETE: enough for the real statements."""
+    await app_store.verify_schema()
+    await _store_works(app_store)
+
+
+@needs_db
+@pytest.mark.anyio
+async def test_sequence_update_grant_is_enough(
+    conn: asyncpg.Connection, app_store: ConversationStore
+) -> None:
+    """nextval() accepts UPDATE on the sequence as well as USAGE."""
+    await conn.execute(f"REVOKE USAGE ON SEQUENCE agent.turns_id_seq FROM {APP_ROLE}")
+    await conn.execute(f"GRANT UPDATE ON SEQUENCE agent.turns_id_seq TO {APP_ROLE}")
+    await app_store.verify_schema()
+    await _store_works(app_store)
+
+
+@needs_db
+@pytest.mark.anyio
+async def test_missing_sequence_grant_is_reported(
+    conn: asyncpg.Connection, app_store: ConversationStore
+) -> None:
+    await conn.execute(f"REVOKE ALL ON SEQUENCE agent.turns_id_seq FROM {APP_ROLE}")
+    with pytest.raises(SchemaError, match=r"cannot use the sequence that generates agent.turns.id"):
+        await app_store.verify_schema()
+
+
+@needs_db
+@pytest.mark.anyio
+async def test_identity_column_needs_no_sequence_grant(
+    conn: asyncpg.Connection, app_store: ConversationStore
+) -> None:
+    await conn.execute(
+        "ALTER TABLE agent.turns ALTER COLUMN id DROP DEFAULT;"
+        "ALTER TABLE agent.turns ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY"
+    )
+    await conn.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA agent FROM {APP_ROLE}")
+    await app_store.verify_schema()
+    await _store_works(app_store)
+
+
+@needs_db
+@pytest.mark.anyio
+async def test_id_without_default_is_reported(
+    conn: asyncpg.Connection, app_store: ConversationStore
+) -> None:
+    await conn.execute("ALTER TABLE agent.turns ALTER COLUMN id DROP DEFAULT")
+    with pytest.raises(SchemaError, match=r"agent.turns.id is NOT NULL without a default"):
+        await app_store.verify_schema()
+
+
+@needs_db
+@pytest.mark.anyio
+async def test_conversation_id_without_default_is_reported(
+    conn: asyncpg.Connection, app_store: ConversationStore
+) -> None:
+    await conn.execute("ALTER TABLE agent.conversations ALTER COLUMN id DROP DEFAULT")
+    with pytest.raises(SchemaError, match=r"agent.conversations.id is NOT NULL without a default"):
+        await app_store.verify_schema()
+
+
+@needs_db
+@pytest.mark.anyio
+async def test_table_without_id_column_raises_schema_error(
+    conn: asyncpg.Connection, app_store: ConversationStore
+) -> None:
+    await conn.execute("ALTER TABLE agent.turns DROP CONSTRAINT turns_pkey")
+    await conn.execute("ALTER TABLE agent.turns DROP COLUMN id")
+    with pytest.raises(SchemaError, match=r"agent.turns is missing columns: id"):
+        await app_store.verify_schema()
+
+
+@needs_db
+@pytest.mark.anyio
+async def test_missing_column_privilege_is_reported(
+    conn: asyncpg.Connection, app_store: ConversationStore
+) -> None:
+    await conn.execute(f"REVOKE UPDATE (deleted_at) ON agent.conversations FROM {APP_ROLE}")
+    with pytest.raises(
+        SchemaError, match=r"role lacks UPDATE on agent.conversations\(deleted_at\)"
+    ):
+        await app_store.verify_schema()

@@ -38,7 +38,7 @@ cp .env.example .env                       # then fill in the secrets
 uv run uvicorn workhub_agent.api.app:app --reload --port 8000
 ```
 
-The app refuses to start unless `agent.conversations` and `agent.turns` exist with the columns it uses and the database role can read and write them (SELECT/INSERT/UPDATE, plus USAGE on the `agent.turns` id sequence). It never creates them itself. On a database where your role may create tables (a local or test database), `uv run python -m workhub_agent.migrate` creates them; see [Database migrations](#database-migrations).
+The app refuses to start unless `agent.conversations` and `agent.turns` exist with the columns it uses and the database role has the grants its statements use, checked per column (table-level or column-level `UPDATE` both work), that the database generates the ids and timestamps the INSERTs omit, and that the role may call `nextval` on the id sequence (USAGE or UPDATE; identity columns need no grant). It never creates them itself. On a database where your role may create tables (a local or test database), `uv run python -m workhub_agent.migrate` creates them; see [Database migrations](#database-migrations).
 
 To mint a short-lived token for manual requests:
 
