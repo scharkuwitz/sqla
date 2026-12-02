@@ -1,4 +1,5 @@
-"""Migration discovery tests, plus integration tests against a throwaway Postgres.
+"""Migration discovery tests, plus integration tests (migrations and the store's startup schema
+check) against a throwaway Postgres.
 
 The integration tests DROP the `agent` schema. They run only when TEST_DATABASE_URL is set and
 its database name contains "test", e.g.:
@@ -18,11 +19,11 @@ import pytest
 from workhub_agent.migrate import (
     MigrationError,
     applied_versions,
-    check_schema,
     discover,
     migrate,
     pending,
 )
+from workhub_agent.store.conversations import ConversationStore, SchemaError
 
 # --- discovery ---------------------------------------------------------------------------
 
@@ -143,13 +144,18 @@ async def test_legacy_database_adopts_migrations_without_changes(conn: asyncpg.C
 
 @needs_db
 @pytest.mark.anyio
-async def test_check_schema_fails_until_migrated(conn: asyncpg.Connection) -> None:
+async def test_store_schema_check_fails_until_migrated(conn: asyncpg.Connection) -> None:
+    """The migrations create everything ConversationStore.verify_schema requires."""
     assert TEST_DATABASE_URL
     pool = await asyncpg.create_pool(TEST_DATABASE_URL, min_size=1, max_size=1)
     try:
-        with pytest.raises(MigrationError, match="0001_conversations_and_turns"):
-            await check_schema(pool)
+        store = ConversationStore(pool)
+        with pytest.raises(SchemaError, match="schema 'agent' does not exist"):
+            await store.verify_schema()
         await migrate(conn, discover())
-        await check_schema(pool)
+        await store.verify_schema()
+        await conn.execute("ALTER TABLE agent.turns DROP COLUMN charts")
+        with pytest.raises(SchemaError, match="agent.turns is missing columns: charts"):
+            await store.verify_schema()
     finally:
         await pool.close()

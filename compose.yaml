@@ -15,18 +15,19 @@ x-app: &app
       max-file: "5"
 
 services:
-  # One-shot: applies pending agent-schema migrations, then exits. The app waits for it.
+  # Optional one-shot that applies agent-schema migrations. Not started by `docker compose up`:
+  # the production role cannot run DDL and the tables already exist. Run it explicitly, with a
+  # DATABASE_URL for a role that may create tables: `docker compose run --rm migrate`.
   migrate:
     <<: *app
+    profiles: ["migrate"]
     command: ["python", "-m", "workhub_agent.migrate"]
     healthcheck:
       disable: true
     restart: "no"
 
+  # Refuses to start unless agent.conversations / agent.turns exist and are writable.
   agent:
     <<: *app
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
     stop_grace_period: 60s
     restart: unless-stopped

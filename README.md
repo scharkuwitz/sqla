@@ -35,11 +35,10 @@ Settings are read from environment variables, or from a `.env` file in the worki
 ```sh
 uv sync
 cp .env.example .env                       # then fill in the secrets
-uv run python -m workhub_agent.migrate     # create/upgrade the agent schema
 uv run uvicorn workhub_agent.api.app:app --reload --port 8000
 ```
 
-The app refuses to start while migrations are pending. Run `python -m workhub_agent.migrate --check` to list them without applying anything.
+The app refuses to start unless `agent.conversations` and `agent.turns` exist with the columns it uses and the database role can read and write them (SELECT/INSERT/UPDATE, plus USAGE on the `agent.turns` id sequence). It never creates them itself. On a database where your role may create tables (a local or test database), `uv run python -m workhub_agent.migrate` creates them; see [Database migrations](#database-migrations).
 
 To mint a short-lived token for manual requests:
 
@@ -53,7 +52,7 @@ uv run python -m workhub_agent.auth --user 1 --company 20 --permission 1
 docker compose up --build
 ```
 
-Compose first runs a one-shot `migrate` service from the same image, then starts the app once migrations succeed. The app listens on port 8080 with `WEB_CONCURRENCY` uvicorn workers (default 4). Both services use host networking, which requires Linux or Docker Desktop with host networking enabled.
+Compose starts only the app; the tables must already exist. The optional one-shot `migrate` service sits behind the `migrate` profile and runs only when asked: `docker compose run --rm migrate` (with a `DATABASE_URL` whose role can run DDL). The app listens on port 8080 with `WEB_CONCURRENCY` uvicorn workers (default 4). Both services use host networking, which requires Linux or Docker Desktop with host networking enabled.
 
 ## API
 
@@ -120,7 +119,9 @@ The app fails at startup if a documented table doesn't exist in the database. To
 
 ## Database migrations
 
-The service's own tables are created by versioned SQL files in `src/workhub_agent/migrations/` (`NNNN_name.sql`), and applied versions are recorded in `agent.schema_migrations`. To change the schema, add the next numbered file. Don't edit a migration that has already been applied. `python -m workhub_agent.migrate` takes an advisory lock, so running it concurrently is safe.
+The DDL for the service's own tables lives in versioned SQL files in `src/workhub_agent/migrations/` (`NNNN_name.sql`). `python -m workhub_agent.migrate` applies them and records the versions in `agent.schema_migrations`; it takes an advisory lock, so running it concurrently is safe.
+
+In production the app role has no DDL rights: the tables were created out of band and there is no `agent.schema_migrations`, so the app does not consult migration history. At startup it checks the tables directly (`ConversationStore.verify_schema`, which lists the required columns and privileges in `REQUIRED_TABLES`). To change the schema, add the next numbered file (never edit an applied one), have a privileged role run it in production, and update `REQUIRED_TABLES` to match.
 
 ## Project layout
 
@@ -147,7 +148,7 @@ uv run ruff check && uv run ruff format --check   # lint and formatting
 uv run pyright                                    # type check
 ```
 
-The migration integration tests run when `TEST_DATABASE_URL` is set. They drop the `agent` schema, so they only run against a database whose name contains `test`:
+The migration and schema-check integration tests run when `TEST_DATABASE_URL` is set. They drop the `agent` schema, so they only run against a database whose name contains `test`:
 
 ```sh
 docker run -d --rm --name pg-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=workhub_test -p 55432:5432 postgres:17

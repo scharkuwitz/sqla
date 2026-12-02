@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -8,6 +9,91 @@ from pydantic import BaseModel, Field
 
 from workhub_agent.auth import UserClaims
 from workhub_agent.models import ChartSpec
+
+SCHEMA = "agent"
+
+
+@dataclass(frozen=True)
+class TableRequirement:
+    """What the store needs from one of its tables: the columns its queries touch and the
+    table privileges its statements use."""
+
+    columns: tuple[str, ...]
+    privileges: tuple[str, ...]
+
+
+# Keep in sync with the queries below. The app role is not expected to own these tables or to
+# have DDL rights; it only needs to read and write them.
+REQUIRED_TABLES: dict[str, TableRequirement] = {
+    "conversations": TableRequirement(
+        columns=("id", "user_id", "company_id", "title", "created_at", "updated_at", "deleted_at"),
+        privileges=("SELECT", "INSERT", "UPDATE"),
+    ),
+    "turns": TableRequirement(
+        columns=(
+            "id",
+            "conversation_id",
+            "run_id",
+            "user_id",
+            "permission",
+            "question",
+            "answer",
+            "outcome",
+            "error",
+            "tools_used",
+            "model_calls",
+            "input_tokens",
+            "output_tokens",
+            "duration_ms",
+            "worker_pid",
+            "created_at",
+            "charts",
+        ),  # fmt: skip
+        privileges=("SELECT", "INSERT"),
+    ),
+}
+
+
+@dataclass(frozen=True)
+class TableState:
+    """What the database reports for one table, as seen by the current role."""
+
+    columns: frozenset[str]
+    privileges: frozenset[str]
+    # USAGE on the sequence behind `id`; None when `id` is not sequence-backed.
+    sequence_usage: bool | None = None
+
+
+class SchemaError(RuntimeError):
+    """The conversation tables are missing, incomplete, or not writable by the app role."""
+
+
+def schema_problems(
+    schema_usage: bool | None, tables: Mapping[str, TableState | None]
+) -> list[str]:
+    """Human-readable problems, empty when the store can work. `schema_usage` is None when the
+    schema does not exist; a table maps to None when it does not exist or is not visible."""
+    if schema_usage is None:
+        return [f"schema {SCHEMA!r} does not exist"]
+    if not schema_usage:
+        return [f"role has no USAGE on schema {SCHEMA!r}"]
+
+    problems: list[str] = []
+    for name, requirement in REQUIRED_TABLES.items():
+        table = f"{SCHEMA}.{name}"
+        state = tables.get(name)
+        if state is None:
+            problems.append(f"table {table} does not exist or is not visible to the role")
+            continue
+        missing_columns = [c for c in requirement.columns if c not in state.columns]
+        if missing_columns:
+            problems.append(f"table {table} is missing columns: {', '.join(missing_columns)}")
+        missing_privileges = [p for p in requirement.privileges if p not in state.privileges]
+        if missing_privileges:
+            problems.append(f"role lacks {', '.join(missing_privileges)} on {table}")
+        if "INSERT" in requirement.privileges and state.sequence_usage is False:
+            problems.append(f"role lacks USAGE on the id sequence of {table}")
+    return problems
 
 
 class Conversation(BaseModel):
@@ -48,6 +134,26 @@ class TurnRecord(BaseModel):
 @dataclass(frozen=True)
 class ConversationStore:
     pool: asyncpg.Pool
+
+    async def verify_schema(self) -> None:
+        """Raise SchemaError unless every table, column and privilege the store relies on is
+        there. Read-only: inspects the catalog, never runs DDL."""
+        async with self.pool.acquire() as conn:
+            schema_usage: bool | None = await conn.fetchval(
+                "SELECT has_schema_privilege(oid, 'USAGE') FROM pg_namespace WHERE nspname = $1",
+                SCHEMA,
+            )
+            tables: dict[str, TableState | None] = {}
+            if schema_usage:
+                for name, requirement in REQUIRED_TABLES.items():
+                    tables[name] = await _table_state(conn, name, requirement)
+        problems = schema_problems(schema_usage, tables)
+        if problems:
+            raise SchemaError(
+                "Conversation tables are not usable: "
+                + "; ".join(problems)
+                + ". Create or grant them as a privileged role (see src/workhub_agent/migrations/)."
+            )
 
     async def create(self, user: UserClaims, title: str | None = None) -> Conversation:
         row = await self.pool.fetchrow(
@@ -139,3 +245,35 @@ class ConversationStore:
             "UPDATE agent.conversations SET deleted_at = NOW() WHERE id = $1",
             conversation_id,
         )
+
+
+async def _table_state(
+    conn: asyncpg.Connection | asyncpg.pool.PoolConnectionProxy,
+    name: str,
+    requirement: TableRequirement,
+) -> TableState | None:
+    rows = await conn.fetch(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = $1 AND table_name = $2",
+        SCHEMA,
+        name,
+    )
+    if not rows:
+        return None
+    table = f"{SCHEMA}.{name}"
+    granted = await conn.fetch(
+        "SELECT p FROM unnest($2::text[]) AS p WHERE has_table_privilege($1, p)",
+        table,
+        list(requirement.privileges),
+    )
+    sequence = await conn.fetchval("SELECT pg_get_serial_sequence($1, 'id')", table)
+    sequence_usage = (
+        None
+        if sequence is None
+        else await conn.fetchval("SELECT has_sequence_privilege($1, 'USAGE')", sequence)
+    )
+    return TableState(
+        columns=frozenset(row["column_name"] for row in rows),
+        privileges=frozenset(row["p"] for row in granted),
+        sequence_usage=sequence_usage,
+    )

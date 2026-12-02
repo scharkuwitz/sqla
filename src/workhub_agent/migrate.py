@@ -1,13 +1,16 @@
 """Versioned SQL migrations for the `agent` schema.
 
 Migrations are `migrations/NNNN_<name>.sql` files, applied in version order, each in its own
-transaction, and recorded in `agent.schema_migrations`. Run once per deploy:
+transaction, and recorded in `agent.schema_migrations`:
 
     python -m workhub_agent.migrate          # apply pending migrations
     python -m workhub_agent.migrate --check  # exit 1 if any are pending
 
-The app only checks at startup that every known migration has been applied (`check_schema`);
-it never runs DDL itself.
+This is an optional tool for a role that may create schemas and tables (a fresh or test
+database). The app does not depend on it: production tables were created out of band, there is
+no `agent.schema_migrations` there, and the app role cannot run DDL. At startup the app only
+checks that the tables, columns and privileges it needs exist
+(`store.conversations.ConversationStore.verify_schema`).
 """
 
 import argparse
@@ -104,19 +107,6 @@ async def migrate(conn: Connection, migrations: list[Migration]) -> list[Migrati
         return todo
     finally:
         await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", LOCK_KEY)
-
-
-async def check_schema(pool: asyncpg.Pool, migrations: list[Migration] | None = None) -> None:
-    """Raise MigrationError unless every known migration has been applied."""
-    migrations = discover() if migrations is None else migrations
-    async with pool.acquire() as conn:
-        missing = await pending(conn, migrations)
-    if missing:
-        raise MigrationError(
-            "Database schema is out of date; missing migrations: "
-            + ", ".join(m.label for m in missing)
-            + ". Run `python -m workhub_agent.migrate` first."
-        )
 
 
 async def _main(check_only: bool) -> int:
